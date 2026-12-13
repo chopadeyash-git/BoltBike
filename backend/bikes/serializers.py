@@ -1,6 +1,6 @@
 from rest_framework import serializers
 
-from .models import Bike, BikeImage, MaintenanceTicket
+from .models import Bike, BikeImage, MaintenanceTicket, BikeApprovalStatus, MaintenanceTicketStatus
 from users.serializers import UserSerializer
 
 
@@ -37,6 +37,7 @@ class BikeSerializer(serializers.ModelSerializer):
     """Serializer for the Bike model."""
 
     owner = UserSerializer(read_only=True)
+    reviewed_by = UserSerializer(read_only=True)
     images = BikeImageSerializer(many=True, read_only=True)
     is_favorited = serializers.SerializerMethodField()
     image_files = serializers.ListField(
@@ -77,10 +78,22 @@ class BikeSerializer(serializers.ModelSerializer):
             "delete_image_ids",
             "primary_image_id",
             "status",
+            "approval_status",
+            "rejection_reason",
+            "reviewed_by",
+            "reviewed_at",
             "created_at",
             "updated_at",
         )
-        read_only_fields = ("id", "created_at", "updated_at")
+        read_only_fields = (
+            "id",
+            "approval_status",
+            "rejection_reason",
+            "reviewed_by",
+            "reviewed_at",
+            "created_at",
+            "updated_at",
+        )
 
     def get_is_favorited(self, obj):
         """Check if the current user has favorited this bike."""
@@ -140,7 +153,17 @@ class BikeSerializer(serializers.ModelSerializer):
         delete_image_ids = validated_data.pop("delete_image_ids", None)
         primary_image_id = validated_data.pop("primary_image_id", None)
 
+        request = self.context.get("request")
+        was_rejected = instance.approval_status == BikeApprovalStatus.REJECTED
+
         bike = super().update(instance, validated_data)
+
+        if was_rejected and request and not request.user.is_superuser:
+            bike.approval_status = BikeApprovalStatus.PENDING
+            bike.rejection_reason = ""
+            bike.reviewed_by = None
+            bike.reviewed_at = None
+            bike.save(update_fields=["approval_status", "rejection_reason", "reviewed_by", "reviewed_at"])
 
         # Delete specified images
         if delete_image_ids:
@@ -198,3 +221,20 @@ class MaintenanceTicketSerializer(serializers.ModelSerializer):
             "updated_at",
         )
         read_only_fields = ("id", "created_at", "updated_at")
+
+
+class BikeRejectionSerializer(serializers.Serializer):
+    """Serializer for Superadmin rejecting a vehicle submission."""
+
+    reason = serializers.CharField(
+        required=True,
+        allow_blank=False,
+        max_length=500,
+        error_messages={"blank": "Please provide a reason for rejecting this vehicle."},
+    )
+
+
+class MaintenanceStatusUpdateSerializer(serializers.Serializer):
+    """Serializer for Admin/Superadmin updating a maintenance ticket status."""
+
+    status = serializers.ChoiceField(choices=MaintenanceTicketStatus.choices)

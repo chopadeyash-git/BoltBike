@@ -14,6 +14,7 @@ import {
     AlertDialogTrigger,
 } from '@/components/ui/alert-dialog';
 import Header from '@/components/Header';
+import { ApprovalStatusBadge } from '@/components/ApprovalStatusBadge';
 import { Link } from 'react-router-dom';
 import { useMyBikes, useDeleteBike, useToggleBikeStatus } from '@/hooks/useBikes';
 import { getBikeStatusColor, getBikeStatusLabel, getBikeTypeLabel } from '@/lib/constants/bike';
@@ -97,13 +98,21 @@ const MyBikes = () => {
                                             <span className="text-gray-400">No image</span>
                                         </div>
                                     )}
-                                    <Badge className={`absolute top-2 right-2 ${getBikeStatusColor(bike.status)}`}>
-                                        {getBikeStatusLabel(bike.status as any)}
-                                    </Badge>
+                                    <div className="absolute top-2 right-2 flex flex-col items-end gap-1.5">
+                                        <ApprovalStatusBadge status={bike.approval_status} />
+                                        <Badge className={getBikeStatusColor(bike.status)}>
+                                            {getBikeStatusLabel(bike.status as any)}
+                                        </Badge>
+                                    </div>
                                 </div>
 
                                 <CardHeader>
                                     <CardTitle className="text-lg">{bike.title}</CardTitle>
+                                    {bike.approval_status === 'rejected' && bike.rejection_reason && (
+                                        <p className="text-xs text-rose-600 font-medium">
+                                            Rejected: {bike.rejection_reason}
+                                        </p>
+                                    )}
                                     <div className="flex justify-between items-center text-sm text-gray-600">
                                         <span>{bike.location}</span>
                                         <span className="font-semibold text-lg text-gray-900">
@@ -197,7 +206,14 @@ const MyBikes = () => {
                                             variant="ghost"
                                             size="sm"
                                             onClick={() => handleToggleStatus(bike.id)}
-                                            disabled={toggleStatusMutation.isPending}
+                                            disabled={
+                                                toggleStatusMutation.isPending || bike.approval_status !== 'approved'
+                                            }
+                                            title={
+                                                bike.approval_status !== 'approved'
+                                                    ? 'Requires Superadmin approval before toggling availability'
+                                                    : 'Toggle availability'
+                                            }
                                             className="flex items-center space-x-1"
                                         >
                                             {toggleStatusMutation.isPending ? (

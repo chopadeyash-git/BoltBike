@@ -17,6 +17,8 @@ export interface BikeImage {
     created_at?: string;
 }
 
+export type BikeApprovalStatus = 'pending' | 'approved' | 'rejected';
+
 export interface Bike {
     id: number;
     owner: User;
@@ -32,6 +34,10 @@ export interface Bike {
     features: string[];
     images: BikeImage[];
     status: BikeStatus;
+    approval_status: BikeApprovalStatus;
+    rejection_reason?: string;
+    reviewed_by?: User | null;
+    reviewed_at?: string | null;
     created_at: string;
     updated_at: string;
     is_favorited?: boolean; // Added to include favorite status when user is authenticated
@@ -66,6 +72,8 @@ export interface BikeFilters {
     available_only?: boolean;
     min_price?: number;
     max_price?: number;
+    min_battery?: number;
+    max_battery?: number;
     search?: string;
     location?: string;
     status?: BikeStatus;

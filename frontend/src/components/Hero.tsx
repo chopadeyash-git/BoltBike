@@ -1,134 +1,116 @@
-import { ArrowRight, Zap, Shield, Globe, Star, Users, MapPin } from 'lucide-react';
+import { ArrowRight, Zap, Shield, Leaf, CheckCircle2 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 
 const Hero = () => {
+    const features = [
+        {
+            icon: Zap,
+            title: 'Fast & Efficient',
+            description: 'Long-range electric bikes ready for daily commutes or weekend rides.',
+            accent: 'text-amber-400 bg-amber-400/10 border-amber-400/20',
+        },
+        {
+            icon: Shield,
+            title: 'Safe & Secure',
+            description: 'Verified bikes, inspected hardware, and trusted local hosts.',
+            accent: 'text-emerald-400 bg-emerald-400/10 border-emerald-400/20',
+        },
+        {
+            icon: Leaf,
+            title: 'Eco-Friendly',
+            description: 'Zero-emission urban mobility that cuts traffic and carbon footprint.',
+            accent: 'text-sky-400 bg-sky-400/10 border-sky-400/20',
+        },
+    ];
+
     return (
-        <div className="relative min-h-[80vh] bg-gradient-to-br from-rose-500 via-pink-500 to-purple-600 overflow-hidden">
-            {/* Animated Background Elements */}
-            <div className="absolute inset-0">
-                <div className="absolute top-20 left-10 w-20 h-20 bg-white/10 rounded-full animate-pulse"></div>
-                <div className="absolute top-40 right-20 w-16 h-16 bg-white/10 rounded-full animate-bounce delay-300"></div>
-                <div className="absolute bottom-32 left-1/4 w-12 h-12 bg-white/10 rounded-full animate-pulse delay-500"></div>
-                <div className="absolute bottom-20 right-1/3 w-24 h-24 bg-white/10 rounded-full animate-bounce delay-700"></div>
+        <section className="relative overflow-hidden bg-slate-950 text-white border-b border-slate-800">
+            {/* Subtle CSS architectural grid & ambient glow */}
+            <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0"
+                style={{
+                    backgroundImage:
+                        'radial-gradient(circle at 18% 20%, rgba(244, 63, 94, 0.16), transparent 42%), radial-gradient(circle at 82% 75%, rgba(16, 185, 129, 0.12), transparent 40%), linear-gradient(to right, rgba(148, 163, 184, 0.06) 1px, transparent 1px), linear-gradient(to bottom, rgba(148, 163, 184, 0.06) 1px, transparent 1px)',
+                    backgroundSize: '100% 100%, 100% 100%, 48px 48px, 48px 48px',
+                }}
+            />
 
-                {/* Floating Bike Icons */}
-                <div className="absolute top-32 left-1/3 animate-float">
-                    <div className="w-8 h-8 text-white/20">
-                        <svg viewBox="0 0 24 24" fill="currentColor" className="w-full h-full">
-                            <path d="M5 18c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zm9.5-3c.8 0 1.5-.7 1.5-1.5s-.7-1.5-1.5-1.5-1.5.7-1.5 1.5.7 1.5 1.5 1.5zm.5 3c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zM17.5 9c.3 0 .5-.2.5-.5s-.2-.5-.5-.5-.5.2-.5.5.2.5.5.5z" />
-                        </svg>
-                    </div>
-                </div>
-                <div className="absolute bottom-40 right-1/4 animate-float delay-1000">
-                    <div className="w-6 h-6 text-white/20">
-                        <Zap className="w-full h-full" />
-                    </div>
-                </div>
-            </div>
+            <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-14 lg:py-20">
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center">
+                    {/* Left Column: Headline, CTAs, Stats */}
+                    <div className="lg:col-span-7 space-y-7">
+                        <div className="inline-flex items-center gap-2 rounded-full border border-rose-500/40 bg-rose-500/10 px-3.5 py-1.5 text-xs font-semibold tracking-wide text-rose-300 uppercase">
+                            <CheckCircle2 className="h-3.5 w-3.5 text-rose-400" />
+                            Peer-to-Peer E-Bike Marketplace
+                        </div>
 
-            <div className="relative z-10 flex items-center justify-center min-h-[80vh] px-4">
-                <div className="text-center text-white max-w-6xl mx-auto">
-                    {/* Main Content */}
-                    <div className="mb-8">
-                        <h1 className="text-5xl md:text-7xl font-bold mb-6 leading-tight">
-                            Ride the Future
-                            <span className="block text-4xl md:text-6xl bg-gradient-to-r from-yellow-300 to-orange-300 bg-clip-text text-transparent">
-                                Go Electric
-                            </span>
-                        </h1>
-                        <p className="text-xl md:text-2xl mb-8 opacity-90 leading-relaxed max-w-3xl mx-auto">
-                            Discover premium electric bikes from trusted local hosts. Sustainable, efficient, and
-                            exciting urban mobility at your fingertips.
-                        </p>
-                    </div>
+                        <div className="space-y-4">
+                            <h1 className="text-4xl sm:text-5xl lg:text-6xl font-bold tracking-tight text-white leading-[1.08]">
+                                Ride the Future.
+                                <span className="block text-rose-400 mt-1">Go Electric.</span>
+                            </h1>
+                            <p className="text-base sm:text-lg text-slate-300 max-w-2xl leading-relaxed">
+                                Discover verified electric bikes from local hosts near you. Instant booking, flexible
+                                hourly or daily rates, and effortless city travel.
+                            </p>
+                        </div>
 
-                    {/* CTA Buttons */}
-                    <div className="flex flex-col sm:flex-row gap-4 justify-center mb-12">
-                        <Link to="/bikes">
+                        {/* CTAs */}
+                        <div className="flex flex-col sm:flex-row gap-3.5">
                             <Button
+                                asChild
                                 size="lg"
-                                className="bg-white text-rose-600 hover:bg-gray-100 text-lg font-semibold px-8 py-4 rounded-full shadow-lg hover:shadow-xl transition-all duration-300 transform hover:scale-105"
+                                className="bg-rose-600 hover:bg-rose-500 text-white font-semibold px-7 h-12 rounded-xl shadow-lg shadow-rose-950/50 transition-colors"
                             >
-                                Explore E-Bikes
-                                <ArrowRight className="ml-2 h-5 w-5" />
+                                <Link to="/bikes">
+                                    Explore E-Bikes
+                                    <ArrowRight className="ml-2 h-4 w-4" />
+                                </Link>
                             </Button>
-                        </Link>
-                        <Link to="/list-bike">
                             <Button
+                                asChild
                                 size="lg"
                                 variant="outline"
-                                className="border-white text-rose-600 hover:bg-white hover:text-rose-600 text-lg font-semibold px-8 py-4 rounded-full backdrop-blur-sm transition-all duration-300 transform hover:scale-105"
+                                className="border-slate-600 bg-slate-900/70 text-white hover:bg-slate-800 hover:text-white font-semibold px-7 h-12 rounded-xl transition-colors"
                             >
-                                List Your Bike
+                                <Link to="/list-bike">List Your Bike</Link>
                             </Button>
-                        </Link>
-                    </div>
-
-                    {/* Stats */}
-                    <div className="grid grid-cols-2 md:grid-cols-4 gap-8 max-w-4xl mx-auto">
-                        <div className="text-center">
-                            <div className="text-3xl md:text-4xl font-bold mb-2">500+</div>
-                            <div className="text-sm md:text-base opacity-80 flex items-center justify-center">
-                                <Globe className="w-4 h-4 mr-1" />
-                                E-Bikes Available
-                            </div>
-                        </div>
-                        <div className="text-center">
-                            <div className="text-3xl md:text-4xl font-bold mb-2">50+</div>
-                            <div className="text-sm md:text-base opacity-80 flex items-center justify-center">
-                                <MapPin className="w-4 h-4 mr-1" />
-                                Cities Covered
-                            </div>
-                        </div>
-                        <div className="text-center">
-                            <div className="text-3xl md:text-4xl font-bold mb-2">10K+</div>
-                            <div className="text-sm md:text-base opacity-80 flex items-center justify-center">
-                                <Users className="w-4 h-4 mr-1" />
-                                Happy Riders
-                            </div>
-                        </div>
-                        <div className="text-center">
-                            <div className="text-3xl md:text-4xl font-bold mb-2">4.9</div>
-                            <div className="text-sm md:text-base opacity-80 flex items-center justify-center">
-                                <Star className="w-4 h-4 mr-1" />
-                                Average Rating
-                            </div>
                         </div>
                     </div>
 
-                    {/* Features */}
-                    <div className="grid grid-cols-1 md:grid-cols-3 gap-6 max-w-4xl mx-auto mt-12">
-                        <div className="text-center p-6 rounded-2xl bg-white/10 backdrop-blur-sm">
-                            <Zap className="w-12 h-12 mx-auto mb-4 text-yellow-300" />
-                            <h3 className="text-xl font-semibold mb-2">Fast & Efficient</h3>
-                            <p className="text-sm opacity-80">Premium electric bikes with long-lasting batteries</p>
-                        </div>
-                        <div className="text-center p-6 rounded-2xl bg-white/10 backdrop-blur-sm">
-                            <Shield className="w-12 h-12 mx-auto mb-4 text-green-300" />
-                            <h3 className="text-xl font-semibold mb-2">Safe & Secure</h3>
-                            <p className="text-sm opacity-80">Verified bikes and trusted local hosts</p>
-                        </div>
-                        <div className="text-center p-6 rounded-2xl bg-white/10 backdrop-blur-sm">
-                            <Globe className="w-12 h-12 mx-auto mb-4 text-blue-300" />
-                            <h3 className="text-xl font-semibold mb-2">Eco-Friendly</h3>
-                            <p className="text-sm opacity-80">Sustainable transportation for a greener future</p>
+                    {/* Right Column: Clean Feature Highlights Card */}
+                    <div className="lg:col-span-5">
+                        <div className="rounded-2xl border border-slate-800 bg-slate-900/80 p-5 sm:p-6 shadow-2xl space-y-4">
+                            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+                                <span className="text-sm font-semibold text-white">Why ride with eBikeRent</span>
+                                <span className="text-xs font-medium text-emerald-400">Ready to ride</span>
+                            </div>
+
+                            <div className="space-y-3">
+                                {features.map((feature) => (
+                                    <div
+                                        key={feature.title}
+                                        className="flex items-start gap-3.5 rounded-xl border border-slate-800/80 bg-slate-950/60 p-4 transition-colors hover:border-slate-700"
+                                    >
+                                        <div className={`rounded-lg border p-2.5 shrink-0 ${feature.accent}`}>
+                                            <feature.icon className="h-5 w-5" />
+                                        </div>
+                                        <div>
+                                            <h3 className="text-sm font-semibold text-white">{feature.title}</h3>
+                                            <p className="text-xs text-slate-400 mt-1 leading-relaxed">
+                                                {feature.description}
+                                            </p>
+                                        </div>
+                                    </div>
+                                ))}
+                            </div>
                         </div>
                     </div>
                 </div>
             </div>
-
-            {/* Custom CSS for animations */}
-            <style>{`
-                @keyframes float {
-                    0%, 100% { transform: translateY(0px); }
-                    50% { transform: translateY(-20px); }
-                }
-                .animate-float {
-                    animation: float 6s ease-in-out infinite;
-                }
-            `}</style>
-        </div>
+        </section>
     );
 };
 

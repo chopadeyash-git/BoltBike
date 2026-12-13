@@ -1,11 +1,12 @@
 import { useState } from 'react';
-import { Calendar, Clock, CreditCard, CheckCircle, Loader } from 'lucide-react';
+import { Calendar, CreditCard, CheckCircle, Loader, ShieldCheck, AlertCircle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { useToast } from '@/hooks/use-toast';
+import { toast } from 'sonner';
 import { useCreateBooking } from '@/hooks/useBookings';
+import { useRazorpayPayment } from '@/hooks/usePayments';
 
 interface BookingProcessProps {
     bikeId: number;
@@ -16,21 +17,32 @@ interface BookingProcessProps {
     onSuccess?: (bookingId: number) => void;
 }
 
+const formatLocalDate = (date: Date) => {
+    const year = date.getFullYear();
+    const month = String(date.getMonth() + 1).padStart(2, '0');
+    const day = String(date.getDate()).padStart(2, '0');
+    return `${year}-${month}-${day}`;
+};
+
 const BookingProcess = ({ bikeId, bikeTitle, hourlyRate, dailyRate, onClose, onSuccess }: BookingProcessProps) => {
+    const todayStr = formatLocalDate(new Date());
+    const tomorrow = new Date();
+    tomorrow.setDate(tomorrow.getDate() + 1);
+    const dayAfter = new Date();
+    dayAfter.setDate(dayAfter.getDate() + 2);
+
     const [step, setStep] = useState(1);
     const [bookingId, setBookingId] = useState<number | null>(null);
+    const [paymentId, setPaymentId] = useState<string | null>(null);
+    const [validationError, setValidationError] = useState<string | null>(null);
     const [bookingData, setBookingData] = useState({
-        startDate: '',
-        endDate: '',
+        startDate: formatLocalDate(tomorrow),
+        endDate: formatLocalDate(dayAfter),
         startTime: '09:00',
-        endTime: '18:00',
-        cardNumber: '',
-        expiryDate: '',
-        cvv: '',
-        nameOnCard: '',
+        endTime: '09:00',
     });
-    const { toast } = useToast();
     const createBooking = useCreateBooking();
+    const { payForBooking, isPaying } = useRazorpayPayment();
 
     const calculateDuration = () => {
         if (!bookingData.startDate || !bookingData.endDate || !bookingData.startTime || !bookingData.endTime) {
@@ -47,70 +59,70 @@ const BookingProcess = ({ bikeId, bikeTitle, hourlyRate, dailyRate, onClose, onS
         return {
             days: Math.max(0, days),
             hours: Math.max(0, hours),
-            totalHours: Math.max(1, totalHours), // Minimum 1 hour
+            totalHours: Math.max(1, totalHours),
         };
     };
 
     const calculatePrice = () => {
         const duration = calculateDuration();
-
-        // If booking is 24+ hours, use daily rate, otherwise use hourly rate
         if (duration.totalHours >= 24) {
-            const totalDays = Math.ceil(duration.totalHours / 24);
-            return totalDays * dailyRate;
-        } else {
-            const hourlyPrice = hourlyRate || dailyRate / 24; // Fallback to daily rate / 24 if no hourly rate
-            return Math.ceil(duration.totalHours) * hourlyPrice;
+            const totalDays = duration.totalHours / 24;
+            return totalDays * Number(dailyRate);
         }
+        const hourlyPrice = hourlyRate ? Number(hourlyRate) : Number(dailyRate) / 24;
+        return duration.totalHours * hourlyPrice;
+    };
+
+    const formatDurationLabel = () => {
+        const { days, hours, totalHours } = calculateDuration();
+        if (totalHours < 24) {
+            return `${Math.ceil(totalHours)} hour(s)`;
+        }
+        const wholeHours = Math.round(hours);
+        return wholeHours > 0 ? `${days} day(s) ${wholeHours} hr(s)` : `${days} day(s)`;
     };
 
     const totalAmount = calculatePrice();
-    const serviceFee = 15;
-    const finalTotal = totalAmount + serviceFee;
 
     const handleInputChange = (field: string, value: string) => {
+        setValidationError(null);
         setBookingData((prev) => ({ ...prev, [field]: value }));
     };
 
     const validateDateTimeSelection = () => {
         if (!bookingData.startDate || !bookingData.endDate || !bookingData.startTime || !bookingData.endTime) {
+            const msg = 'Please select start and end dates and times.';
+            setValidationError(msg);
+            toast.error(msg);
             return false;
         }
 
         const startDateTime = new Date(`${bookingData.startDate}T${bookingData.startTime}`);
         const endDateTime = new Date(`${bookingData.endDate}T${bookingData.endTime}`);
 
-        // Check if start time is in the future
         if (startDateTime <= new Date()) {
-            toast({
-                title: 'Invalid Start Time',
-                description: 'Start time must be in the future.',
-                variant: 'destructive',
-            });
+            const msg = 'Start date and time must be in the future.';
+            setValidationError(msg);
+            toast.error(msg);
             return false;
         }
 
-        // Check if end time is after start time
         if (endDateTime <= startDateTime) {
-            toast({
-                title: 'Invalid End Time',
-                description: 'End time must be after start time.',
-                variant: 'destructive',
-            });
+            const msg = 'End date and time must be after start date and time.';
+            setValidationError(msg);
+            toast.error(msg);
             return false;
         }
 
-        // Check minimum duration (1 hour)
-        const duration = calculateDuration();
-        if (duration.totalHours < 1) {
-            toast({
-                title: 'Minimum Duration',
-                description: 'Minimum booking duration is 1 hour.',
-                variant: 'destructive',
-            });
+        const diffHours = (endDateTime.getTime() - startDateTime.getTime()) / (1000 * 60 * 60);
+        if (diffHours < 1) {
+            const msg = 'Minimum booking duration is 1 hour.';
+            setValidationError(msg);
+            toast.error(msg);
             return false;
         }
 
+        setValidationError(null);
         return true;
     };
 
@@ -118,48 +130,51 @@ const BookingProcess = ({ bikeId, bikeTitle, hourlyRate, dailyRate, onClose, onS
         if (step === 1 && !validateDateTimeSelection()) {
             return;
         }
-
-        if (step < 3) {
-            setStep(step + 1);
-        }
+        setStep(2);
     };
 
-    const handleSubmitBooking = async () => {
+    const handlePayAndConfirm = async () => {
         try {
-            // Create ISO datetime strings for start and end times
-            const startDateTime = new Date(`${bookingData.startDate}T${bookingData.startTime}`);
-            const endDateTime = new Date(`${bookingData.endDate}T${bookingData.endTime}`);
+            let activeBookingId = bookingId;
 
-            const bookingPayload = {
-                bike_id: bikeId,
-                start_time: startDateTime.toISOString(),
-                end_time: endDateTime.toISOString(),
-            };
+            if (!activeBookingId) {
+                const startDateTime = new Date(`${bookingData.startDate}T${bookingData.startTime}`);
+                const endDateTime = new Date(`${bookingData.endDate}T${bookingData.endTime}`);
 
-            const response = await createBooking.mutateAsync(bookingPayload);
+                const response = await createBooking.mutateAsync({
+                    bike_id: bikeId,
+                    start_time: startDateTime.toISOString(),
+                    end_time: endDateTime.toISOString(),
+                });
 
-            if (response.data) {
-                setBookingId(response.data.id);
+                if (!response.data?.id) {
+                    throw new Error('Booking creation failed.');
+                }
+                activeBookingId = response.data.id;
+                setBookingId(activeBookingId);
             }
 
-            setStep(4);
-
-            // Call success callback if provided
-            if (onSuccess && response.data) {
-                onSuccess(response.data.id);
-            }
+            await payForBooking({
+                bookingId: activeBookingId,
+                bikeTitle,
+                onVerified: (rzpPaymentId) => {
+                    setPaymentId(rzpPaymentId);
+                    setStep(3);
+                    onSuccess?.(activeBookingId!);
+                },
+            });
         } catch (error) {
-            // Error is already handled by the useCreateBooking hook
-            console.error('Booking submission failed:', error);
+            console.error('Booking/payment step did not complete:', error);
         }
     };
 
     const steps = [
         { number: 1, title: 'Dates & Time', icon: Calendar },
-        { number: 2, title: 'Payment', icon: CreditCard },
-        { number: 3, title: 'Review', icon: Clock },
-        { number: 4, title: 'Confirmed', icon: CheckCircle },
+        { number: 2, title: 'Review & Pay', icon: CreditCard },
+        { number: 3, title: 'Confirmed', icon: CheckCircle },
     ];
+
+    const isProcessing = createBooking.isPending || isPaying;
 
     return (
         <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 z-50">
@@ -208,7 +223,7 @@ const BookingProcess = ({ bikeId, bikeTitle, hourlyRate, dailyRate, onClose, onS
                     {/* Step 1: Dates & Time */}
                     {step === 1 && (
                         <div className="space-y-4">
-                            <h3 className="text-lg font-semibold">Select Dates & Time</h3>
+                            <h3 className="text-lg font-semibold">Select Dates &amp; Time</h3>
                             <div className="grid grid-cols-2 gap-4">
                                 <div>
                                     <Label htmlFor="startDate">Start Date</Label>
@@ -216,7 +231,7 @@ const BookingProcess = ({ bikeId, bikeTitle, hourlyRate, dailyRate, onClose, onS
                                         id="startDate"
                                         type="date"
                                         value={bookingData.startDate}
-                                        min={new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString().split('T')[0]}
+                                        min={todayStr}
                                         onChange={(e) => handleInputChange('startDate', e.target.value)}
                                     />
                                 </div>
@@ -226,10 +241,7 @@ const BookingProcess = ({ bikeId, bikeTitle, hourlyRate, dailyRate, onClose, onS
                                         id="endDate"
                                         type="date"
                                         value={bookingData.endDate}
-                                        min={
-                                            bookingData.startDate ||
-                                            new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString().split('T')[0]
-                                        }
+                                        min={bookingData.startDate || todayStr}
                                         onChange={(e) => handleInputChange('endDate', e.target.value)}
                                     />
                                 </div>
@@ -254,18 +266,20 @@ const BookingProcess = ({ bikeId, bikeTitle, hourlyRate, dailyRate, onClose, onS
                             </div>
                             <div className="bg-gray-50 p-4 rounded-lg">
                                 <div className="flex justify-between">
-                                    <span>
-                                        Duration:{' '}
-                                        {calculateDuration().totalHours < 24
-                                            ? `${Math.ceil(calculateDuration().totalHours)} hour(s)`
-                                            : `${Math.ceil(calculateDuration().totalHours / 24)} day(s)`}
-                                    </span>
-                                    <span className="font-semibold">${totalAmount.toFixed(2)}</span>
+                                    <span>Duration: {formatDurationLabel()}</span>
+                                    <span className="font-semibold">₹{totalAmount.toFixed(2)}</span>
                                 </div>
                             </div>
+                            {validationError && (
+                                <div className="flex items-center gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700">
+                                    <AlertCircle className="h-4 w-4 shrink-0" />
+                                    <span>{validationError}</span>
+                                </div>
+                            )}
                             <Button
+                                type="button"
                                 onClick={handleNextStep}
-                                className="w-full"
+                                className="w-full bg-rose-600 hover:bg-rose-500 text-white"
                                 disabled={!bookingData.startDate || !bookingData.endDate}
                             >
                                 Continue to Payment
@@ -273,127 +287,80 @@ const BookingProcess = ({ bikeId, bikeTitle, hourlyRate, dailyRate, onClose, onS
                         </div>
                     )}
 
-                    {/* Step 2: Payment */}
+                    {/* Step 2: Review & Pay with Razorpay */}
                     {step === 2 && (
                         <div className="space-y-4">
-                            <h3 className="text-lg font-semibold">Payment Information</h3>
-                            <div className="space-y-4">
-                                <div>
-                                    <Label htmlFor="nameOnCard">Name on Card</Label>
-                                    <Input
-                                        id="nameOnCard"
-                                        placeholder="John Doe"
-                                        value={bookingData.nameOnCard}
-                                        onChange={(e) => handleInputChange('nameOnCard', e.target.value)}
-                                    />
+                            <h3 className="text-lg font-semibold">Review &amp; Pay Securely</h3>
+                            <div className="bg-slate-50 border border-slate-200 p-4 rounded-lg space-y-3">
+                                <div className="flex justify-between text-sm">
+                                    <span className="text-slate-600">E-bike</span>
+                                    <span className="font-medium text-slate-900">{bikeTitle}</span>
                                 </div>
-                                <div>
-                                    <Label htmlFor="cardNumber">Card Number</Label>
-                                    <Input
-                                        id="cardNumber"
-                                        placeholder="1234 5678 9012 3456"
-                                        value={bookingData.cardNumber}
-                                        onChange={(e) => handleInputChange('cardNumber', e.target.value)}
-                                    />
-                                </div>
-                                <div className="grid grid-cols-2 gap-4">
-                                    <div>
-                                        <Label htmlFor="expiryDate">Expiry Date</Label>
-                                        <Input
-                                            id="expiryDate"
-                                            placeholder="MM/YY"
-                                            value={bookingData.expiryDate}
-                                            onChange={(e) => handleInputChange('expiryDate', e.target.value)}
-                                        />
-                                    </div>
-                                    <div>
-                                        <Label htmlFor="cvv">CVV</Label>
-                                        <Input
-                                            id="cvv"
-                                            placeholder="123"
-                                            value={bookingData.cvv}
-                                            onChange={(e) => handleInputChange('cvv', e.target.value)}
-                                        />
-                                    </div>
-                                </div>
-                            </div>
-                            <Button
-                                onClick={handleNextStep}
-                                className="w-full"
-                                disabled={!bookingData.nameOnCard || !bookingData.cardNumber}
-                            >
-                                Review Booking
-                            </Button>
-                        </div>
-                    )}
-
-                    {/* Step 3: Review */}
-                    {step === 3 && (
-                        <div className="space-y-4">
-                            <h3 className="text-lg font-semibold">Review Your Booking</h3>
-                            <div className="bg-gray-50 p-4 rounded-lg space-y-3">
-                                <div className="flex justify-between">
-                                    <span>E-bike:</span>
-                                    <span className="font-medium">{bikeTitle}</span>
-                                </div>
-                                <div className="flex justify-between">
-                                    <span>Dates:</span>
-                                    <span>
-                                        {bookingData.startDate} to {bookingData.endDate}
+                                <div className="flex justify-between text-sm">
+                                    <span className="text-slate-600">Schedule</span>
+                                    <span className="text-slate-900">
+                                        {bookingData.startDate} {bookingData.startTime} → {bookingData.endDate}{' '}
+                                        {bookingData.endTime}
                                     </span>
-                                </div>
-                                <div className="flex justify-between">
-                                    <span>Duration:</span>
-                                    <span>
-                                        {calculateDuration().totalHours < 24
-                                            ? `${Math.ceil(calculateDuration().totalHours)} hour(s)`
-                                            : `${Math.ceil(calculateDuration().totalHours / 24)} day(s)`}
-                                    </span>
-                                </div>
-                                <div className="flex justify-between">
-                                    <span>Subtotal:</span>
-                                    <span>${totalAmount.toFixed(2)}</span>
-                                </div>
-                                <div className="flex justify-between">
-                                    <span>Service Fee:</span>
-                                    <span>${serviceFee}</span>
                                 </div>
                                 <hr />
                                 <div className="flex justify-between font-semibold text-lg">
-                                    <span>Total:</span>
-                                    <span>${finalTotal.toFixed(2)}</span>
+                                    <span>Total Payable</span>
+                                    <span>₹{totalAmount.toFixed(2)}</span>
                                 </div>
                             </div>
-                            <Button
-                                onClick={handleSubmitBooking}
-                                className="w-full bg-rose-500 hover:bg-rose-600"
-                                disabled={createBooking.isPending}
-                            >
-                                {createBooking.isPending ? (
-                                    <>
-                                        <Loader className="h-4 w-4 mr-2 animate-spin" />
-                                        Processing...
-                                    </>
-                                ) : (
-                                    'Confirm Booking'
-                                )}
-                            </Button>
+
+                            <div className="flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-800">
+                                <ShieldCheck className="h-4 w-4 shrink-0" />
+                                <span>
+                                    Secured by Razorpay Checkout (UPI, Cards, Netbanking, Wallets). Payment signature is
+                                    verified on the server.
+                                </span>
+                            </div>
+
+                            <div className="flex gap-2">
+                                <Button
+                                    type="button"
+                                    variant="outline"
+                                    onClick={() => setStep(1)}
+                                    disabled={isProcessing}
+                                >
+                                    Back
+                                </Button>
+                                <Button
+                                    onClick={handlePayAndConfirm}
+                                    className="flex-1 bg-rose-600 hover:bg-rose-500 text-white"
+                                    disabled={isProcessing}
+                                >
+                                    {isProcessing ? (
+                                        <>
+                                            <Loader className="h-4 w-4 mr-2 animate-spin" />
+                                            Opening Razorpay...
+                                        </>
+                                    ) : (
+                                        `Pay ₹${totalAmount.toFixed(2)} with Razorpay`
+                                    )}
+                                </Button>
+                            </div>
                         </div>
                     )}
 
-                    {/* Step 4: Confirmation */}
-                    {step === 4 && (
+                    {/* Step 3: Confirmation */}
+                    {step === 3 && (
                         <div className="text-center space-y-4">
-                            <CheckCircle className="h-16 w-16 text-green-500 mx-auto" />
-                            <h3 className="text-xl font-semibold text-green-600">Booking Confirmed!</h3>
-                            <p className="text-gray-600">
-                                Your e-bike has been successfully booked. You'll receive a confirmation email shortly.
+                            <CheckCircle className="h-16 w-16 text-emerald-500 mx-auto" />
+                            <h3 className="text-xl font-semibold text-emerald-700">Booking &amp; Payment Confirmed!</h3>
+                            <p className="text-slate-600 text-sm">
+                                Your payment has been verified and your booking request has been submitted.
                             </p>
-                            <div className="bg-green-50 p-4 rounded-lg">
-                                <p className="text-sm text-green-700">Booking ID: #{bookingId || 'PENDING'}</p>
+                            <div className="bg-emerald-50 border border-emerald-200 p-4 rounded-lg space-y-1">
+                                <p className="text-sm font-medium text-emerald-800">Booking ID: #{bookingId}</p>
+                                {paymentId && (
+                                    <p className="text-xs text-emerald-700">Razorpay Payment ID: {paymentId}</p>
+                                )}
                             </div>
-                            <Button onClick={onClose} className="w-full">
-                                Close
+                            <Button onClick={onClose} className="w-full bg-rose-600 hover:bg-rose-500 text-white">
+                                Done
                             </Button>
                         </div>
                     )}

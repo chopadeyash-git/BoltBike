@@ -1,11 +1,15 @@
-import { BrowserRouter as Router, Routes, Route } from 'react-router-dom';
+import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { GoogleOAuthProvider } from '@react-oauth/google';
 import { Toaster } from 'sonner';
 import Login from './pages/Login';
 import Signup from './pages/Signup';
 import ForgotPassword from './pages/ForgotPassword';
 import ResetPassword from './pages/ResetPassword';
 import Dashboard from './pages/Dashboard';
+import SuperadminDashboard from './pages/SuperadminDashboard';
+import AdminDashboard from './pages/AdminDashboard';
+import CustomerPortal from './pages/CustomerPortal';
 import Bikes from './pages/Bikes';
 import BikeDetails from './pages/BikeDetails';
 import ListBike from './pages/ListBike';
@@ -38,7 +42,8 @@ const queryClient = new QueryClient({
 });
 
 function App() {
-    return (
+    const googleClientId = import.meta.env.VITE_GOOGLE_CLIENT_ID;
+    const content = (
         <QueryClientProvider client={queryClient}>
             <SearchProvider>
                 <Router>
@@ -58,6 +63,30 @@ function App() {
                         <Route path="/support" element={<Support />} />
                         <Route path="/privacy-policy" element={<PrivacyPolicy />} />
                         <Route path="/terms-of-service" element={<TermsOfService />} />
+                        <Route
+                            path="/superadmin"
+                            element={
+                                <ProtectedRoute allowedRoles={['superadmin']}>
+                                    <SuperadminDashboard />
+                                </ProtectedRoute>
+                            }
+                        />
+                        <Route
+                            path="/admin"
+                            element={
+                                <ProtectedRoute allowedRoles={['admin']}>
+                                    <AdminDashboard />
+                                </ProtectedRoute>
+                            }
+                        />
+                        <Route
+                            path="/customer"
+                            element={
+                                <ProtectedRoute>
+                                    <CustomerPortal />
+                                </ProtectedRoute>
+                            }
+                        />
                         <Route
                             path="/dashboard"
                             element={
@@ -114,6 +143,10 @@ function App() {
                                 </ProtectedRoute>
                             }
                         />
+                        <Route
+                            path="/profile"
+                            element={<Navigate to="/dashboard?tab=profile" replace />}
+                        />
                         <Route path="*" element={<NotFound />} />
                     </Routes>
                 </Router>
@@ -121,6 +154,12 @@ function App() {
             <Toaster position="top-right" closeButton={true} />
         </QueryClientProvider>
     );
+
+    if (googleClientId) {
+        return <GoogleOAuthProvider clientId={googleClientId}>{content}</GoogleOAuthProvider>;
+    }
+
+    return content;
 }
 
 export default App;

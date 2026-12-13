@@ -18,19 +18,22 @@ import Header from '@/components/Header';
 import Footer from '@/components/Footer';
 import BikeMap from '@/components/BikeMap';
 import PaginationControls from '@/components/PaginationControls';
-import { BikeType, BikeFilters, Bike } from '@/lib/types/bike';
+import { BikeType, BikeFilters } from '@/lib/types/bike';
 import { useBikes } from '@/hooks/useBikes';
-import { BIKE_TYPES_WITH_ALL } from '@/lib/constants/bike';
+import { BIKE_TYPES } from '@/lib/constants/bike';
+
+const DEFAULT_PRICE_RANGE: [number, number] = [0, 2000];
+const DEFAULT_BATTERY_RANGE: [number, number] = [0, 200];
 
 const Bikes = () => {
-    const [searchParams] = useSearchParams();
+    const [searchParams, setSearchParams] = useSearchParams();
     const [viewMode, setViewMode] = useState<'grid' | 'list' | 'map'>('grid');
     const [currentPage, setCurrentPage] = useState(1);
     const [filters, setFilters] = useState({
         search: '',
         type: '',
-        priceRange: [10, 200],
-        batteryRange: [20, 200],
+        priceRange: DEFAULT_PRICE_RANGE as number[],
+        batteryRange: DEFAULT_BATTERY_RANGE as number[],
         location: '',
         sortBy: 'relevance',
     });
@@ -38,14 +41,12 @@ const Bikes = () => {
     // Initialize filters from URL parameters
     useEffect(() => {
         const urlLocation = searchParams.get('location');
-        const urlStartDate = searchParams.get('startDate');
-        const urlEndDate = searchParams.get('endDate');
-
-        if (urlLocation || urlStartDate || urlEndDate) {
+        if (urlLocation !== null) {
             setFilters((prev) => ({
                 ...prev,
-                ...(urlLocation && { search: urlLocation, location: urlLocation }),
+                location: urlLocation,
             }));
+            setCurrentPage(1);
         }
     }, [searchParams]);
 
@@ -54,10 +55,12 @@ const Bikes = () => {
     // Build API filters from UI filters
     const apiFilters: BikeFilters = {
         ...(filters.search && { search: filters.search }),
-        ...(filters.type && filters.type !== 'All Types' && { bike_type: filters.type as BikeType }),
+        ...(filters.type && filters.type !== 'all' && { bike_type: filters.type as BikeType }),
         ...(filters.location && filters.location !== 'All Locations' && { location: filters.location }),
-        min_price: filters.priceRange[0],
-        max_price: filters.priceRange[1],
+        ...(filters.priceRange[0] > DEFAULT_PRICE_RANGE[0] && { min_price: filters.priceRange[0] }),
+        ...(filters.priceRange[1] < DEFAULT_PRICE_RANGE[1] && { max_price: filters.priceRange[1] }),
+        ...(filters.batteryRange[0] > DEFAULT_BATTERY_RANGE[0] && { min_battery: filters.batteryRange[0] }),
+        ...(filters.batteryRange[1] < DEFAULT_BATTERY_RANGE[1] && { max_battery: filters.batteryRange[1] }),
         page: currentPage,
         page_size: itemsPerPage,
         // Set ordering based on sortBy
@@ -76,20 +79,34 @@ const Bikes = () => {
     };
 
     const { data: bikeResponse, isLoading, error } = useBikes(apiFilters);
-    const locations = [
-        'All Locations',
-        'San Francisco',
-        'Oakland',
-        'Berkeley',
-        'Palo Alto',
-        'San Jose',
-        'Marin County',
-    ];
 
     // Transform bikes for BikeCard component
     const bikes = bikeResponse?.data?.results || [];
     const totalCount = bikeResponse?.data?.count || 0;
     const totalPages = Math.ceil(totalCount / itemsPerPage);
+
+    const locations = Array.from(
+        new Set([
+            'All Locations',
+            ...bikes.map((b) => b.location).filter(Boolean),
+            ...(filters.location && filters.location !== 'All Locations' ? [filters.location] : []),
+        ]),
+    );
+
+    const resetFilters = () => {
+        setFilters({
+            search: '',
+            type: '',
+            priceRange: DEFAULT_PRICE_RANGE,
+            batteryRange: DEFAULT_BATTERY_RANGE,
+            location: '',
+            sortBy: 'relevance',
+        });
+        setCurrentPage(1);
+        if (searchParams.toString()) {
+            setSearchParams({});
+        }
+    };
 
     // Handle filter changes - reset to page 1
     const handleFilterChange = (newFilters: Partial<typeof filters>) => {
@@ -128,9 +145,10 @@ const Bikes = () => {
                                     <SelectValue placeholder="Bike Type" />
                                 </SelectTrigger>
                                 <SelectContent>
-                                    {BIKE_TYPES_WITH_ALL.map((type) => (
-                                        <SelectItem key={type} value={type}>
-                                            {type}
+                                    <SelectItem value="all">All Types</SelectItem>
+                                    {BIKE_TYPES.map((type) => (
+                                        <SelectItem key={type.value} value={type.value}>
+                                            {type.label}
                                         </SelectItem>
                                     ))}
                                 </SelectContent>
@@ -165,14 +183,17 @@ const Bikes = () => {
                                         <Slider
                                             value={filters.priceRange}
                                             onValueChange={(value) => handleFilterChange({ priceRange: value })}
-                                            max={200}
-                                            min={10}
-                                            step={5}
+                                            max={DEFAULT_PRICE_RANGE[1]}
+                                            min={DEFAULT_PRICE_RANGE[0]}
+                                            step={10}
                                             className="w-full"
                                         />
                                         <div className="flex justify-between text-sm text-gray-600 mt-2">
                                             <span>${filters.priceRange[0]}</span>
-                                            <span>${filters.priceRange[1]}+</span>
+                                            <span>
+                                                ${filters.priceRange[1]}
+                                                {filters.priceRange[1] >= DEFAULT_PRICE_RANGE[1] ? '+' : ''}
+                                            </span>
                                         </div>
                                     </div>
 
@@ -183,14 +204,17 @@ const Bikes = () => {
                                         <Slider
                                             value={filters.batteryRange}
                                             onValueChange={(value) => handleFilterChange({ batteryRange: value })}
-                                            max={200}
-                                            min={20}
+                                            max={DEFAULT_BATTERY_RANGE[1]}
+                                            min={DEFAULT_BATTERY_RANGE[0]}
                                             step={10}
                                             className="w-full"
                                         />
                                         <div className="flex justify-between text-sm text-gray-600 mt-2">
                                             <span>{filters.batteryRange[0]}km</span>
-                                            <span>{filters.batteryRange[1]}km+</span>
+                                            <span>
+                                                {filters.batteryRange[1]}km
+                                                {filters.batteryRange[1] >= DEFAULT_BATTERY_RANGE[1] ? '+' : ''}
+                                            </span>
                                         </div>
                                     </div>
                                 </DropdownMenuContent>
@@ -255,11 +279,29 @@ const Bikes = () => {
                                 </button>
                             </Badge>
                         )}
-                        {filters.type && filters.type !== 'All Types' && (
+                        {filters.type && filters.type !== 'all' && (
                             <Badge variant="secondary" className="flex items-center">
-                                Type: {filters.type}
+                                Type: {BIKE_TYPES.find((t) => t.value === filters.type)?.label || filters.type}
                                 <button
                                     onClick={() => handleFilterChange({ type: '' })}
+                                    className="ml-2 hover:text-gray-700"
+                                >
+                                    ×
+                                </button>
+                            </Badge>
+                        )}
+                        {filters.location && filters.location !== 'All Locations' && (
+                            <Badge variant="secondary" className="flex items-center">
+                                Location: {filters.location}
+                                <button
+                                    onClick={() => {
+                                        handleFilterChange({ location: '' });
+                                        if (searchParams.has('location')) {
+                                            const next = new URLSearchParams(searchParams);
+                                            next.delete('location');
+                                            setSearchParams(next);
+                                        }
+                                    }}
                                     className="ml-2 hover:text-gray-700"
                                 >
                                     ×
@@ -309,8 +351,11 @@ const Bikes = () => {
                             {bikes.length > 0 ? (
                                 bikes.map((bike) => <BikeCard key={bike.id} bike={bike} />)
                             ) : (
-                                <div className="col-span-full text-center py-12">
+                                <div className="col-span-full text-center py-12 space-y-4">
                                     <p className="text-gray-500">No bikes found matching your criteria.</p>
+                                    <Button variant="outline" onClick={resetFilters}>
+                                        Clear all filters
+                                    </Button>
                                 </div>
                             )}
                         </div>

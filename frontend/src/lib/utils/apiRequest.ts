@@ -32,8 +32,19 @@ export const apiRequest = async <T = any>(
     const responseData: APIResponse<T> = await response.json().catch(() => ({}));
 
     if (!response.ok) {
-        // Handle custom error response format
+        const errorsObj = (responseData as any).errors;
+        let firstFieldError: string | undefined;
+        if (errorsObj && typeof errorsObj === 'object') {
+            const firstVal = Object.values(errorsObj)[0];
+            if (Array.isArray(firstVal) && firstVal.length > 0) {
+                firstFieldError = String(firstVal[0]);
+            } else if (typeof firstVal === 'string') {
+                firstFieldError = firstVal;
+            }
+        }
+
         const errorMessage =
+            firstFieldError ||
             responseData.message ||
             (responseData as any).detail ||
             (responseData as any).error ||

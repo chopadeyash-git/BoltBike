@@ -21,7 +21,11 @@ class Payment(BaseModel):
         related_name="payment",
     )
     amount = models.DecimalField(max_digits=10, decimal_places=2)
+    currency = models.CharField(max_length=10, default="INR")
     stripe_payment_id = models.CharField(max_length=100, blank=True)
+    razorpay_order_id = models.CharField(max_length=100, blank=True)
+    razorpay_payment_id = models.CharField(max_length=100, blank=True)
+    razorpay_signature = models.CharField(max_length=255, blank=True)
     status = models.CharField(
         max_length=20,
         choices=PaymentStatus.choices,

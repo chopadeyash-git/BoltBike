@@ -51,6 +51,9 @@ class BookingListAPIView(generics.ListAPIView):
             # Bookings for bikes owned by current user
             queryset = queryset.filter(bike__owner=user)
             log_user_action(logger, self.request, "list_owner_bookings")
+        elif role == "all" and (user.is_staff or user.is_superuser):
+            # Admin and Superadmin can view all platform bookings
+            log_user_action(logger, self.request, "list_all_admin_bookings")
         else:
             # Default: show all bookings related to the user (as renter or bike owner)
             queryset = queryset.filter(

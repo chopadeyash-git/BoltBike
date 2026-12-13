@@ -1,6 +1,9 @@
+export type UserRole = 'superadmin' | 'admin' | 'customer';
+
 export interface LoginCredentials {
     email: string;
     password: string;
+    role?: UserRole;
 }
 
 export interface SignupCredentials {
@@ -9,6 +12,7 @@ export interface SignupCredentials {
     password2: string;
     first_name: string;
     last_name: string;
+    role?: 'customer' | 'admin';
 }
 
 import { APIResponse } from './api';
@@ -16,6 +20,7 @@ import { APIResponse } from './api';
 export interface AuthTokenData {
     access: string;
     refresh: string;
+    role?: UserRole;
 }
 
 export interface AuthResponse extends APIResponse<AuthTokenData> {}
@@ -27,8 +32,15 @@ export interface User {
     last_name: string;
     phone?: string;
     profile_photo?: string;
-    created_at: string;
-    updated_at: string;
+    role: UserRole;
+    is_superuser: boolean;
+    is_staff: boolean;
+    is_owner?: boolean;
+    is_renter?: boolean;
+    is_active?: boolean;
+    date_joined?: string;
+    created_at?: string;
+    updated_at?: string;
 }
 
 export interface PasswordResetRequest {

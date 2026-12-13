@@ -14,9 +14,11 @@ interface FilterContextType {
     isPriceInRange: (price: number) => boolean;
 }
 
+export const DEFAULT_MAX_PRICE = 2000;
+
 const initialFilterState: FilterState = {
     selectedTypes: [],
-    priceRange: [10, 200],
+    priceRange: [0, DEFAULT_MAX_PRICE],
     showMap: false,
 };
 
@@ -55,7 +57,11 @@ export const FilterProvider: React.FC<FilterProviderProps> = ({ children }) => {
     };
 
     const isPriceInRange = (price: number) => {
-        return price >= filterState.priceRange[0] && price <= filterState.priceRange[1];
+        const [min, max] = filterState.priceRange;
+        if (max >= DEFAULT_MAX_PRICE) {
+            return price >= min;
+        }
+        return price >= min && price <= max;
     };
 
     return (

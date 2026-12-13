@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Calendar, Clock, MapPin, User, Filter, Loader, Eye, CheckCircle, X, AlertTriangle, Play } from 'lucide-react';
+import { Calendar, Clock, MapPin, User, Filter, Loader, Eye, CheckCircle, X, AlertTriangle, Play, CreditCard } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -15,6 +15,7 @@ import {
     useCompleteRental,
     useCheckExpiredBookings,
 } from '@/hooks/useBookings';
+import { useRazorpayPayment } from '@/hooks/usePayments';
 import { BookingStatus, Booking } from '@/lib/types/booking';
 import { format } from 'date-fns';
 
@@ -35,6 +36,7 @@ const Bookings = () => {
     const startRental = useStartRental();
     const completeRental = useCompleteRental();
     const checkExpiredBookings = useCheckExpiredBookings();
+    const { payForBooking, isPaying } = useRazorpayPayment();
 
     const myBookings = myBookingsResponse?.data?.results || [];
     const bikeBookings = bikeBookingsResponse?.data?.results || [];
@@ -249,9 +251,18 @@ const Bookings = () => {
                                                 {booking.bike.location}
                                             </div>
                                         </div>
-                                        <Badge className={getStatusColor(booking.status)}>
-                                            {booking.status.charAt(0).toUpperCase() + booking.status.slice(1)}
-                                        </Badge>
+                                        <div className="flex items-center gap-2">
+                                            {booking.payment_status === 'completed' ? (
+                                                <Badge className="bg-emerald-100 text-emerald-800">Paid</Badge>
+                                            ) : booking.status !== 'cancelled' ? (
+                                                <Badge variant="outline" className="text-amber-700 border-amber-300">
+                                                    Payment Pending
+                                                </Badge>
+                                            ) : null}
+                                            <Badge className={getStatusColor(booking.status)}>
+                                                {booking.status.charAt(0).toUpperCase() + booking.status.slice(1)}
+                                            </Badge>
+                                        </div>
                                     </div>
                                 </CardHeader>
 
@@ -314,7 +325,25 @@ const Bookings = () => {
                                     )}
 
                                     {/* Actions */}
-                                    <div className="flex gap-2">
+                                    <div className="flex flex-wrap gap-2">
+                                        {activeTab === 'my-bookings' &&
+                                            booking.status !== 'cancelled' &&
+                                            booking.payment_status !== 'completed' && (
+                                                <Button
+                                                    size="sm"
+                                                    disabled={isPaying}
+                                                    onClick={() =>
+                                                        payForBooking({
+                                                            bookingId: booking.id,
+                                                            bikeTitle: booking.bike.title,
+                                                        })
+                                                    }
+                                                    className="bg-rose-600 hover:bg-rose-500 text-white"
+                                                >
+                                                    <CreditCard className="h-4 w-4 mr-1" />
+                                                    {isPaying ? 'Processing...' : `Pay ₹${booking.total_price}`}
+                                                </Button>
+                                            )}
                                         {canAcceptBooking(booking) && (
                                             <Button
                                                 variant="outline"

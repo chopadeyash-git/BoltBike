@@ -5,6 +5,7 @@ from django.conf.urls.static import static
 from rest_framework import permissions
 from drf_yasg.views import get_schema_view
 from drf_yasg import openapi
+from core.views import AdminOverviewAPIView
 
 schema_view = get_schema_view(
     openapi.Info(
@@ -31,6 +32,8 @@ urlpatterns = [
                 path("bookings/", include("bookings.urls")),
                 path("favorites/", include("favorites.urls")),
                 path("ratings/", include("ratings.urls")),
+                path("payments/", include("payments.urls")),
+                path("admin/overview/", AdminOverviewAPIView.as_view(), name="admin-overview"),
             ]
         ),
     ),

@@ -11,6 +11,12 @@ class BikeStatus(models.TextChoices):
     MAINTENANCE = "maintenance", _("Maintenance")
 
 
+class BikeApprovalStatus(models.TextChoices):
+    PENDING = "pending", _("Pending")
+    APPROVED = "approved", _("Approved")
+    REJECTED = "rejected", _("Rejected")
+
+
 class MaintenanceTicketStatus(models.TextChoices):
     OPEN = "open", _("Open")
     IN_PROGRESS = "in_progress", _("In Progress")
@@ -49,6 +55,20 @@ class Bike(BaseModel):
     status = models.CharField(
         max_length=20, choices=BikeStatus.choices, default=BikeStatus.AVAILABLE
     )
+    approval_status = models.CharField(
+        max_length=20,
+        choices=BikeApprovalStatus.choices,
+        default=BikeApprovalStatus.PENDING,
+    )
+    rejection_reason = models.TextField(blank=True, default="")
+    reviewed_by = models.ForeignKey(
+        User,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="reviewed_bikes",
+    )
+    reviewed_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         ordering = ["-created_at"]

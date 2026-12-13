@@ -8,6 +8,7 @@ import { Bike } from '@/lib/types/bike';
 import BookingProcess from './BookingProcess';
 import { useToggleFavorite } from '@/hooks/useFavorites';
 import { useBikeRatingStats } from '@/hooks/useRatings';
+import { useUser } from '@/hooks/auth/useAuth';
 import { toast } from 'sonner';
 
 interface BikeCardProps {
@@ -18,6 +19,8 @@ const BikeCard = ({ bike }: BikeCardProps) => {
     const { id, title, location, daily_rate, hourly_rate, battery_range, bike_type, status, images, is_favorited } =
         bike;
     const [showBookingProcess, setShowBookingProcess] = useState(false);
+    const { data: currentUser } = useUser();
+    const isOwnBike = Boolean(currentUser?.id && bike.owner?.id === currentUser.id);
 
     // Use favorite status from bike object (no separate API call needed)
     const [isFavorite, setIsFavorite] = useState(is_favorited || false);
@@ -68,68 +71,82 @@ const BikeCard = ({ bike }: BikeCardProps) => {
 
     return (
         <>
-            <div className="group cursor-pointer">
-                <Link to={`/bikes/${id}`}>
+            <div className="group rounded-2xl border border-slate-200 bg-white overflow-hidden shadow-sm hover:shadow-md transition-all duration-200">
+                <Link to={`/bikes/${id}`} className="block">
                     {/* Image Container */}
-                    <div className="relative aspect-square rounded-xl overflow-hidden mb-3 bg-gray-100">
+                    <div className="relative aspect-[4/3] overflow-hidden bg-slate-100">
                         <img
                             src={bikeImages[0].image_url}
                             alt={title}
                             className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                         />
                         <Button
+                            type="button"
                             variant="ghost"
                             size="sm"
-                            className="absolute top-3 right-3 rounded-full bg-white/80 hover:bg-white"
+                            aria-label={isFavorite ? 'Remove from favorites' : 'Add to favorites'}
+                            className="absolute top-3 right-3 h-8 w-8 p-0 rounded-full bg-white/90 hover:bg-white shadow-sm"
                             onClick={handleToggleFavorite}
                             disabled={toggleFavoriteMutation.isPending}
                         >
-                            <Heart className={`h-4 w-4 ${isFavorite ? 'fill-red-500 text-red-500' : ''}`} />
+                            <Heart className={`h-4 w-4 ${isFavorite ? 'fill-rose-500 text-rose-500' : 'text-slate-700'}`} />
                         </Button>
                         {!available && (
-                            <div className="absolute inset-0 bg-black/50 flex items-center justify-center">
-                                <Badge variant="secondary" className="bg-white text-black">
+                            <div className="absolute inset-0 bg-slate-950/55 flex items-center justify-center">
+                                <Badge variant="secondary" className="bg-white text-slate-900 font-semibold">
                                     Not Available
                                 </Badge>
                             </div>
                         )}
-                        <Badge className="absolute top-3 left-3 bg-rose-500">{getBikeTypeLabel(bike_type)}</Badge>
+                        <Badge className="absolute top-3 left-3 bg-slate-900/85 text-white hover:bg-slate-900">
+                            {getBikeTypeLabel(bike_type)}
+                        </Badge>
                     </div>
 
                     {/* Content */}
-                    <div className="space-y-1">
-                        <div className="flex items-center justify-between">
-                            <p className="text-sm text-gray-600 flex items-center">
-                                <MapPin className="h-3 w-3 mr-1" />
-                                {location}
+                    <div className="p-4 space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                            <p className="text-xs font-medium text-slate-500 flex items-center truncate">
+                                <MapPin className="h-3.5 w-3.5 mr-1 shrink-0 text-rose-500" aria-hidden="true" />
+                                <span className="truncate">{location}</span>
                             </p>
                             {reviews > 0 && (
-                                <div className="flex items-center space-x-1">
-                                    <Star className="h-3 w-3 fill-current text-yellow-400" />
-                                    <span className="text-sm font-medium">{rating.toFixed(1)}</span>
-                                    <span className="text-sm text-gray-600">({reviews})</span>
+                                <div className="flex items-center space-x-1 shrink-0">
+                                    <Star className="h-3.5 w-3.5 fill-current text-amber-400" aria-hidden="true" />
+                                    <span className="text-xs font-semibold text-slate-900">{rating.toFixed(1)}</span>
+                                    <span className="text-xs text-slate-500">({reviews})</span>
                                 </div>
                             )}
                         </div>
 
-                        <h3 className="font-semibold text-gray-900 group-hover:text-rose-600 transition-colors">
+                        <h3 className="font-semibold text-slate-900 group-hover:text-rose-600 transition-colors line-clamp-1">
                             {title}
                         </h3>
 
-                        <div className="flex items-center text-sm text-gray-600">
-                            <Battery className="h-3 w-3 mr-1" />
+                        <div className="flex items-center text-xs text-slate-600">
+                            <Battery className="h-3.5 w-3.5 mr-1 text-emerald-600" aria-hidden="true" />
                             <span>{battery_range}km range</span>
                         </div>
 
-                        <div className="flex items-center justify-between pt-1">
+                        <div className="flex items-center justify-between pt-2 border-t border-slate-100">
                             <div>
-                                <span className="font-semibold text-gray-900">${daily_rate}</span>
-                                <span className="text-gray-600"> / day</span>
+                                <span className="text-base font-bold text-slate-900">${daily_rate}</span>
+                                <span className="text-xs text-slate-500"> / day</span>
                             </div>
-                            {available && (
-                                <Button size="sm" className="bg-rose-500 hover:bg-rose-600" onClick={handleBookNow}>
+                            {available && !isOwnBike && (
+                                <Button
+                                    type="button"
+                                    size="sm"
+                                    className="bg-rose-600 hover:bg-rose-500 text-white rounded-lg"
+                                    onClick={handleBookNow}
+                                >
                                     Book Now
                                 </Button>
+                            )}
+                            {isOwnBike && (
+                                <Badge variant="outline" className="text-xs text-slate-600">
+                                    Your Listing
+                                </Badge>
                             )}
                         </div>
                     </div>

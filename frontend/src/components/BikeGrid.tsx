@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import BikeCard from './BikeCard';
 import { Button } from './ui/button';
 import { useHomePageData } from '@/hooks/useCore';
-import { useFilter } from '@/contexts/FilterContext';
+import { DEFAULT_MAX_PRICE, useFilter } from '@/contexts/FilterContext';
 import { useMemo } from 'react';
 import BikeMap from './BikeMap';
 
@@ -46,13 +46,12 @@ const BikeGrid = () => {
                                 .join(', ')}
                         </span>
                     )}
-                    {filterState.priceRange[0] > 10 ||
-                        (filterState.priceRange[1] < 200 && (
-                            <span className="text-rose-600">
-                                {' '}
-                                • Price: ${filterState.priceRange[0]} - ${filterState.priceRange[1]}
-                            </span>
-                        ))}
+                    {(filterState.priceRange[0] > 0 || filterState.priceRange[1] < DEFAULT_MAX_PRICE) && (
+                        <span className="text-rose-600">
+                            {' '}
+                            • Price: ${filterState.priceRange[0]} - ${filterState.priceRange[1]}
+                        </span>
+                    )}
                 </p>
             </div>
 
@@ -86,9 +85,14 @@ const BikeGrid = () => {
                                 ))}
                             </div>
                             <div className="flex justify-center">
-                                <Button variant="outline" size="sm" asChild className="mt-20">
+                                <Button
+                                    variant="outline"
+                                    size="sm"
+                                    asChild
+                                    className="mt-10 rounded-full px-6 border-slate-300 hover:border-rose-300 hover:bg-rose-50 hover:text-rose-600"
+                                >
                                     <Link to="/bikes">
-                                        <ArrowRight className="h-4 w-4" />
+                                        <ArrowRight className="h-4 w-4 mr-1.5" />
                                         View all bikes
                                     </Link>
                                 </Button>

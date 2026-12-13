@@ -9,7 +9,7 @@ from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
 from rest_framework.test import APIClient
 
-from bikes.models import Bike, BikeImage, BikeType, BikeStatus
+from bikes.models import Bike, BikeImage, BikeType, BikeStatus, BikeApprovalStatus
 from bookings.models import Booking, BookingStatus
 from users.models import User
 
@@ -116,6 +116,7 @@ def bike_data():
         "weight": Decimal("22.5"),
         "features": ["LED lights", "Basket", "Phone holder"],
         "status": BikeStatus.AVAILABLE,
+        "approval_status": BikeApprovalStatus.APPROVED,
     }
 
 
@@ -208,6 +209,7 @@ def multiple_bikes(db, owner):
             weight=Decimal("22.5") + i,
             features=[f"Feature {i+1}", f"Feature {i+2}"],
             status=BikeStatus.AVAILABLE,
+            approval_status=BikeApprovalStatus.APPROVED,
         )
         bikes.append(bike)
 

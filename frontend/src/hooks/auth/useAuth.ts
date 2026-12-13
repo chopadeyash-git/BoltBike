@@ -5,6 +5,7 @@ import {
     SignupCredentials,
     AuthResponse,
     User,
+    UserRole,
     PasswordResetRequest,
     PasswordResetConfirm,
 } from '@/lib/types/auth';
@@ -23,12 +24,31 @@ const getAuthHeaders = () => {
     };
 };
 
-// Login mutation
-export const useLogin = () => {
+const useCompleteAuthSuccess = () => {
     const navigate = useNavigate();
     const location = useLocation();
     const queryClient = useQueryClient();
     const { setAuthToken } = useAuthToken();
+
+    return (data: AuthResponse) => {
+        setAuthToken(data.data.access);
+        localStorage.setItem('refreshToken', data.data.refresh);
+        queryClient.invalidateQueries({ queryKey: ['user'] });
+
+        const roleRoute =
+            data.data.role === 'superadmin'
+                ? '/superadmin'
+                : data.data.role === 'admin'
+                  ? '/admin'
+                  : '/';
+        const from = location.state?.from?.pathname || roleRoute;
+        navigate(from, { replace: true });
+    };
+};
+
+// Login mutation
+export const useLogin = () => {
+    const onAuthSuccess = useCompleteAuthSuccess();
 
     return useMutation({
         mutationFn: async (credentials: LoginCredentials) => {
@@ -55,15 +75,37 @@ export const useLogin = () => {
 
             return responseData;
         },
-        onSuccess: (data) => {
-            setAuthToken(data.data.access);
-            localStorage.setItem('refreshToken', data.data.refresh);
-            queryClient.invalidateQueries({ queryKey: ['user'] });
+        onSuccess: onAuthSuccess,
+    });
+};
 
-            // Check if we should redirect back to the originally requested page
-            const from = location.state?.from?.pathname || '/';
-            navigate(from, { replace: true });
+// Google OAuth login/signup mutation
+export const useGoogleAuth = () => {
+    const onAuthSuccess = useCompleteAuthSuccess();
+
+    return useMutation({
+        mutationFn: async (payload: {
+            id_token?: string;
+            access_token?: string;
+            role?: UserRole;
+            mode?: 'login' | 'signup';
+        }) => {
+            const response = await fetch(`${API_URL}/auth/google/`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload),
+            });
+
+            const responseData: AuthResponse = await response.json();
+
+            if (!response.ok || (responseData.hasOwnProperty('success') && !responseData.success)) {
+                const errorMessage = responseData.message || (responseData as any).detail || 'Google authentication failed';
+                throw new Error(errorMessage);
+            }
+
+            return responseData;
         },
+        onSuccess: onAuthSuccess,
     });
 };
 

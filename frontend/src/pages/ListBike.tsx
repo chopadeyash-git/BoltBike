@@ -117,7 +117,11 @@ const ListBike = () => {
             <Header />
 
             <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-                <h1 className="text-3xl font-bold text-gray-900 mb-6">List Your E-Bike</h1>
+                <h1 className="text-3xl font-bold text-gray-900 mb-3">List Your E-Bike</h1>
+                <div className="mb-6 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+                    <strong>Superadmin Approval Required:</strong> New vehicle listings are submitted for review and
+                    appear on the public marketplace once approved by a Superadmin.
+                </div>
 
                 <form onSubmit={handleSubmit} className="space-y-6">
                     {/* Basic Information */}

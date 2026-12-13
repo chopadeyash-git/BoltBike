@@ -10,14 +10,18 @@ from rest_framework.permissions import (
 )
 from django_filters.rest_framework import DjangoFilterBackend
 from django.db.models import Q
+from django.utils import timezone
 from utils.logging import get_logger, log_api_request, log_api_response, log_api_error, log_user_action, log_business_event
 
-from .models import Bike, BikeImage, MaintenanceTicket
+from .models import Bike, BikeImage, MaintenanceTicket, BikeApprovalStatus
 from .serializers import (
     BikeSerializer,
     BikeImageSerializer,
     MaintenanceTicketSerializer,
+    BikeRejectionSerializer,
+    MaintenanceStatusUpdateSerializer,
 )
+from users.permissions import IsSuperAdmin, IsAdminOrSuperAdmin
 from utils.response import api_response
 
 logger = get_logger("bikes")
@@ -33,7 +37,7 @@ class BikeListAPIView(generics.ListAPIView):
         filters.SearchFilter,
         filters.OrderingFilter,
     ]
-    filterset_fields = ["status", "location"]
+    filterset_fields = ["status"]
     search_fields = ["title", "description", "location"]
     ordering_fields = ["created_at", "hourly_rate", "daily_rate"]
     ordering = ["-created_at"]
@@ -43,7 +47,7 @@ class BikeListAPIView(generics.ListAPIView):
         log_api_request(logger, self.request, "list_bikes", 
                        filters=self.request.query_params)
         
-        queryset = Bike.objects.select_related('owner').prefetch_related(
+        queryset = Bike.objects.select_related('owner', 'reviewed_by').prefetch_related(
             'images',
             'favorited_by'
         )
@@ -57,11 +61,29 @@ class BikeListAPIView(generics.ListAPIView):
             queryset = queryset.filter(owner__id=owner)
             log_user_action(logger, self.request, "list_bikes_by_owner", owner_id=owner)
 
+        # Protective visibility: public listings only show Superadmin-approved bikes
+        include_all = self.request.query_params.get("include_all") == "true"
+        is_privileged = self.request.user.is_authenticated and (
+            self.request.user.is_staff or self.request.user.is_superuser
+        )
+        if not (owner == "me" and self.request.user.is_authenticated) and not (include_all and is_privileged):
+            queryset = queryset.filter(approval_status=BikeApprovalStatus.APPROVED)
+
         # Filter by availability
         available_only = self.request.query_params.get("available_only")
         if available_only and available_only.lower() == "true":
             queryset = queryset.filter(status="available")
             log_business_event(logger, "filter_available_bikes")
+
+        # Filter by location (case-insensitive partial match)
+        location = self.request.query_params.get("location")
+        if location and location != "All Locations":
+            queryset = queryset.filter(location__icontains=location)
+
+        # Filter by bike type (case-insensitive)
+        bike_type = self.request.query_params.get("bike_type")
+        if bike_type and bike_type != "All Types":
+            queryset = queryset.filter(bike_type__iexact=bike_type)
 
         # Filter by price range
         min_price = self.request.query_params.get("min_price")
@@ -70,6 +92,14 @@ class BikeListAPIView(generics.ListAPIView):
             queryset = queryset.filter(daily_rate__gte=min_price)
         if max_price:
             queryset = queryset.filter(daily_rate__lte=max_price)
+
+        # Filter by battery range
+        min_battery = self.request.query_params.get("min_battery")
+        max_battery = self.request.query_params.get("max_battery")
+        if min_battery:
+            queryset = queryset.filter(battery_range__gte=min_battery)
+        if max_battery:
+            queryset = queryset.filter(battery_range__lte=max_battery)
 
         return queryset
 
@@ -124,10 +154,24 @@ class BikeCreateAPIView(generics.CreateAPIView):
     permission_classes = [IsAuthenticated]
 
     def perform_create(self, serializer):
-        """Set the owner to the current user when creating a bike."""
-        bike = serializer.save(owner=self.request.user)
+        """Set owner and enforce Superadmin approval for non-superadmin submissions."""
+        user = self.request.user
+        if not user.is_owner:
+            user.is_owner = True
+            user.save(update_fields=["is_owner"])
+
+        initial_approval = (
+            BikeApprovalStatus.APPROVED if user.is_superuser else BikeApprovalStatus.PENDING
+        )
+        bike = serializer.save(
+            owner=user,
+            approval_status=initial_approval,
+            reviewed_by=user if user.is_superuser else None,
+            reviewed_at=timezone.now() if user.is_superuser else None,
+        )
         log_user_action(logger, self.request, "create_bike", resource_id=str(bike.id),
-                       bike_title=bike.title, bike_location=bike.location)
+                       bike_title=bike.title, bike_location=bike.location,
+                       approval_status=bike.approval_status)
         return bike
 
     def create(self, request, *args, **kwargs):
@@ -180,9 +224,20 @@ class BikeDetailAPIView(generics.RetrieveUpdateDestroyAPIView):
         return [permission() for permission in self.permission_classes]
 
     def retrieve(self, request, *args, **kwargs):
-        """Override retrieve method to use custom response format."""
+        """Override retrieve method to use custom response format and protect unapproved bikes."""
         try:
             instance = self.get_object()
+            is_privileged = request.user.is_authenticated and (
+                request.user.is_staff or request.user.is_superuser or instance.owner_id == request.user.id
+            )
+            if instance.approval_status != BikeApprovalStatus.APPROVED and not is_privileged:
+                return api_response(
+                    success=False,
+                    message="Bike not found.",
+                    data=None,
+                    status_code=status.HTTP_404_NOT_FOUND,
+                )
+
             log_api_request(logger, request, "retrieve_bike", bike_id=str(instance.id))
             
             serializer = self.get_serializer(instance)
@@ -402,6 +457,14 @@ def toggle_bike_status_api_view(request, pk):
             status_code=status.HTTP_404_NOT_FOUND,
         )
 
+    if bike.approval_status != BikeApprovalStatus.APPROVED:
+        return api_response(
+            success=False,
+            message="Vehicle must be approved by a Superadmin before changing availability.",
+            data=None,
+            status_code=status.HTTP_400_BAD_REQUEST,
+        )
+
     old_status = bike.status
     if bike.status == "available":
         bike.status = "unavailable"
@@ -574,5 +637,154 @@ def set_primary_image_api_view(request, bike_id, image_id):
         success=True,
         message="Image set as primary successfully",
         data=serializer.data,
+        status_code=status.HTTP_200_OK,
+    )
+
+
+class AdminBikeRequestListAPIView(APIView):
+    """List vehicle requests for Admin (read-only) and Superadmin (approval queue)."""
+
+    permission_classes = [IsAdminOrSuperAdmin]
+
+    def get(self, request):
+        approval_status = request.query_params.get("approval_status")
+        search = request.query_params.get("search", "").strip()
+
+        queryset = (
+            Bike.objects.select_related("owner", "reviewed_by")
+            .prefetch_related("images", "favorited_by")
+            .order_by("-created_at")
+        )
+        if approval_status and approval_status != "all":
+            queryset = queryset.filter(approval_status=approval_status)
+        if search:
+            queryset = queryset.filter(
+                Q(title__icontains=search)
+                | Q(location__icontains=search)
+                | Q(owner__email__icontains=search)
+            )
+
+        serializer = BikeSerializer(queryset, many=True, context={"request": request})
+        return api_response(
+            success=True,
+            message="Vehicle requests fetched successfully",
+            data=serializer.data,
+            status_code=status.HTTP_200_OK,
+        )
+
+
+@api_view(["POST"])
+@permission_classes([IsSuperAdmin])
+def approve_bike_api_view(request, pk):
+    """Approve a pending or rejected vehicle request (Superadmin only)."""
+    try:
+        bike = Bike.objects.get(pk=pk)
+    except Bike.DoesNotExist:
+        return api_response(
+            success=False,
+            message="Bike not found.",
+            status_code=status.HTTP_404_NOT_FOUND,
+        )
+
+    bike.approval_status = BikeApprovalStatus.APPROVED
+    bike.status = "available"
+    bike.rejection_reason = ""
+    bike.reviewed_by = request.user
+    bike.reviewed_at = timezone.now()
+    bike.save()
+
+    log_user_action(logger, request, "superadmin_approve_bike", resource_id=str(bike.id))
+    serializer = BikeSerializer(bike, context={"request": request})
+    return api_response(
+        success=True,
+        message="Vehicle approved and published to marketplace.",
+        data=serializer.data,
+        status_code=status.HTTP_200_OK,
+    )
+
+
+@api_view(["POST"])
+@permission_classes([IsSuperAdmin])
+def reject_bike_api_view(request, pk):
+    """Reject a vehicle request with a reason (Superadmin only)."""
+    try:
+        bike = Bike.objects.get(pk=pk)
+    except Bike.DoesNotExist:
+        return api_response(
+            success=False,
+            message="Bike not found.",
+            status_code=status.HTTP_404_NOT_FOUND,
+        )
+
+    reason_serializer = BikeRejectionSerializer(data=request.data)
+    if not reason_serializer.is_valid():
+        return api_response(
+            success=False,
+            message="A rejection reason is required.",
+            errors=reason_serializer.errors,
+            status_code=status.HTTP_400_BAD_REQUEST,
+        )
+
+    bike.approval_status = BikeApprovalStatus.REJECTED
+    bike.status = "unavailable"
+    bike.rejection_reason = reason_serializer.validated_data["reason"]
+    bike.reviewed_by = request.user
+    bike.reviewed_at = timezone.now()
+    bike.save()
+
+    log_user_action(logger, request, "superadmin_reject_bike", resource_id=str(bike.id))
+    serializer = BikeSerializer(bike, context={"request": request})
+    return api_response(
+        success=True,
+        message="Vehicle request rejected.",
+        data=serializer.data,
+        status_code=status.HTTP_200_OK,
+    )
+
+
+class AdminMaintenanceTicketListAPIView(APIView):
+    """List all maintenance tickets for Admin and Superadmin."""
+
+    permission_classes = [IsAdminOrSuperAdmin]
+
+    def get(self, request):
+        tickets = MaintenanceTicket.objects.select_related("bike", "bike__owner", "reported_by").all()
+        serializer = MaintenanceTicketSerializer(tickets, many=True, context={"request": request})
+        return api_response(
+            success=True,
+            message="Maintenance tickets fetched successfully",
+            data=serializer.data,
+            status_code=status.HTTP_200_OK,
+        )
+
+
+@api_view(["PATCH"])
+@permission_classes([IsAdminOrSuperAdmin])
+def admin_update_maintenance_status_api_view(request, pk):
+    """Update maintenance ticket status (Admin or Superadmin)."""
+    try:
+        ticket = MaintenanceTicket.objects.get(pk=pk)
+    except MaintenanceTicket.DoesNotExist:
+        return api_response(
+            success=False,
+            message="Maintenance ticket not found.",
+            status_code=status.HTTP_404_NOT_FOUND,
+        )
+
+    serializer = MaintenanceStatusUpdateSerializer(data=request.data)
+    if not serializer.is_valid():
+        return api_response(
+            success=False,
+            message="Invalid maintenance status",
+            errors=serializer.errors,
+            status_code=status.HTTP_400_BAD_REQUEST,
+        )
+
+    ticket.status = serializer.validated_data["status"]
+    ticket.save(update_fields=["status", "updated_at"])
+    return api_response(
+        success=True,
+        message="Maintenance ticket updated",
+        data=MaintenanceTicketSerializer(ticket, context={"request": request}).data,
         status_code=status.HTTP_200_OK,
     )

@@ -12,6 +12,7 @@ class BookingSerializer(serializers.ModelSerializer):
 
     renter = UserSerializer(read_only=True)
     bike = BikeSerializer(read_only=True)
+    payment_status = serializers.SerializerMethodField()
 
     class Meta:
         model = Booking
@@ -23,10 +24,17 @@ class BookingSerializer(serializers.ModelSerializer):
             "end_time",
             "status",
             "total_price",
+            "payment_status",
             "created_at",
             "updated_at",
         )
-        read_only_fields = ("id", "created_at", "updated_at", "total_price")
+        read_only_fields = ("id", "created_at", "updated_at", "total_price", "payment_status")
+
+    def get_payment_status(self, obj):
+        try:
+            return obj.payment.status
+        except Exception:
+            return "unpaid"
 
     def validate(self, attrs):
         # Only validate time order if both start_time and end_time are present
@@ -90,6 +98,9 @@ class BookingCreateSerializer(serializers.ModelSerializer):
         except Bike.DoesNotExist:
             raise serializers.ValidationError("Bike not found.")
         
+        if bike.approval_status != "approved":
+            raise serializers.ValidationError("Bike is pending Superadmin approval and cannot be booked yet.")
+
         if bike.status != "available":
             raise serializers.ValidationError("Bike is not available for booking.")
         

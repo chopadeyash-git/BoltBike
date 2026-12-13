@@ -120,10 +120,11 @@ const bikeApi = {
             return responseData.data || (responseData as any);
         } else {
             // Use JSON for text-only updates
-            return await apiRequest<Bike>(`/bikes/${id}/`, {
+            const responseData = await apiRequest<APIResponse<Bike>>(`/bikes/${id}/`, {
                 method: 'PATCH',
                 body: JSON.stringify(data),
             });
+            return responseData.data || (responseData as unknown as Bike);
         }
     },
 
@@ -141,9 +142,10 @@ const bikeApi = {
 
     // Toggle bike status (available/unavailable)
     toggleStatus: async (id: number): Promise<Bike> => {
-        return await apiRequest<Bike>(`/bikes/${id}/toggle-status/`, {
+        const responseData = await apiRequest<APIResponse<Bike>>(`/bikes/${id}/toggle-status/`, {
             method: 'POST',
         });
+        return responseData.data || (responseData as unknown as Bike);
     },
 };
 
@@ -266,12 +268,15 @@ export const useCreateBike = () => {
             queryClient.invalidateQueries({ queryKey: bikeKeys.lists() });
             queryClient.invalidateQueries({ queryKey: bikeKeys.myBikes() });
 
-            // Add the new bike to cache
-            queryClient.setQueryData(bikeKeys.detail(newBike.data.id), newBike.data);
+            // Add the new bike to cache (matches APIResponse<Bike> returned by bikeApi.get)
+            queryClient.setQueryData(bikeKeys.detail(newBike.data.id), newBike);
 
             toast({
-                title: 'Bike Listed Successfully!',
-                description: 'Your e-bike has been added to our platform and is now available for rent.',
+                title: 'Vehicle Submitted for Approval',
+                description:
+                    newBike.data.approval_status === 'approved'
+                        ? 'Your vehicle is live on the marketplace.'
+                        : 'Your vehicle request has been sent to the Superadmin for approval before going live.',
             });
         },
         onError: (error: Error) => {
@@ -352,7 +357,12 @@ export const useToggleBikeStatus = () => {
     const queryClient = useQueryClient();
     const { toast } = useToast();
 
-    return useMutation<Bike, Error, number, { previousBike?: Bike; previousMyBikes?: Bike[] }>({
+    return useMutation<
+        Bike,
+        Error,
+        number,
+        { previousBike?: APIResponse<Bike>; previousMyBikes?: PaginatedAPIResponse<Bike> }
+    >({
         mutationFn: (id: number) => bikeApi.toggleStatus(id),
         onMutate: async (bikeId) => {
             // Cancel outgoing refetches
@@ -360,35 +370,44 @@ export const useToggleBikeStatus = () => {
             await queryClient.cancelQueries({ queryKey: bikeKeys.myBikes() });
 
             // Snapshot previous values
-            const previousBike = queryClient.getQueryData<Bike>(bikeKeys.detail(bikeId));
-            const previousMyBikes = queryClient.getQueryData<Bike[]>(bikeKeys.myBikes());
+            const previousBike = queryClient.getQueryData<APIResponse<Bike>>(bikeKeys.detail(bikeId));
+            const previousMyBikes = queryClient.getQueryData<PaginatedAPIResponse<Bike>>(bikeKeys.myBikes());
 
             // Optimistically update bike status
-            if (previousBike) {
-                const newStatus = previousBike.status === 'available' ? 'unavailable' : 'available';
+            if (previousBike?.data) {
+                const newStatus = previousBike.data.status === 'available' ? 'unavailable' : 'available';
                 queryClient.setQueryData(bikeKeys.detail(bikeId), {
                     ...previousBike,
-                    status: newStatus,
+                    data: {
+                        ...previousBike.data,
+                        status: newStatus,
+                    },
                 });
             }
 
             // Optimistically update in my bikes list
-            if (previousMyBikes) {
-                queryClient.setQueryData(
-                    bikeKeys.myBikes(),
-                    previousMyBikes.map((bike) =>
-                        bike.id === bikeId
-                            ? { ...bike, status: bike.status === 'available' ? 'unavailable' : 'available' }
-                            : bike,
-                    ),
-                );
+            if (previousMyBikes?.data?.results) {
+                queryClient.setQueryData(bikeKeys.myBikes(), {
+                    ...previousMyBikes,
+                    data: {
+                        ...previousMyBikes.data,
+                        results: previousMyBikes.data.results.map((bike) =>
+                            bike.id === bikeId
+                                ? { ...bike, status: bike.status === 'available' ? 'unavailable' : 'available' }
+                                : bike,
+                        ),
+                    },
+                });
             }
 
             return { previousBike, previousMyBikes };
         },
         onSuccess: (updatedBike) => {
             // Update with actual server response
-            queryClient.setQueryData(bikeKeys.detail(updatedBike.id), updatedBike);
+            queryClient.setQueryData(bikeKeys.detail(updatedBike.id), {
+                success: true,
+                data: updatedBike,
+            });
 
             toast({
                 title: 'Status Updated',

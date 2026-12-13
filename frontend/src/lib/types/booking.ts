@@ -9,6 +9,7 @@ export interface Booking {
     end_time: string; // ISO datetime string
     status: BookingStatus;
     total_price: string; // Decimal as string
+    payment_status?: string;
     created_at: string; // ISO datetime string
     updated_at: string; // ISO datetime string
 }

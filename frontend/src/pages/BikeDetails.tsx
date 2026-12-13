@@ -28,11 +28,13 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import Header from '@/components/Header';
+import { ApprovalStatusBadge } from '@/components/ApprovalStatusBadge';
 import BookingProcess from '@/components/BookingProcess';
 import RatingsList from '@/components/RatingsList';
 import { useBike } from '@/hooks/useBikes';
 import { useIsFavorite, useToggleFavorite } from '@/hooks/useFavorites';
 import { useBikeRatingStats } from '@/hooks/useRatings';
+import { useUser } from '@/hooks/auth/useAuth';
 import { getBikeTypeLabel } from '@/lib/constants/bike';
 import { toast } from 'sonner';
 
@@ -48,6 +50,7 @@ const BikeDetails = () => {
 
     // Fetch bike data from API
     const { data: bikeResponse, isLoading, error } = useBike(bikeId);
+    const { data: currentUser } = useUser();
     const bike = bikeResponse?.data;
 
     // Fetch favorite status
@@ -363,11 +366,31 @@ const BikeDetails = () => {
                                     </div>
                                 </div>
 
+                                {bike.approval_status !== 'approved' && (
+                                    <div className="mb-4 flex items-center justify-between rounded-lg border border-amber-200 bg-amber-50 p-3">
+                                        <span className="text-xs font-medium text-amber-900">Listing Status</span>
+                                        <ApprovalStatusBadge status={bike.approval_status} />
+                                    </div>
+                                )}
+
                                 <Button
                                     className="w-full bg-rose-500 hover:bg-rose-600 mb-4"
+                                    disabled={
+                                        bike.approval_status !== 'approved' ||
+                                        bike.status !== 'available' ||
+                                        Boolean(currentUser?.id && bike.owner?.id === currentUser.id)
+                                    }
                                     onClick={() => setShowBookingProcess(true)}
                                 >
-                                    Reserve
+                                    {currentUser?.id && bike.owner?.id === currentUser.id
+                                        ? 'Your Own Listing'
+                                        : bike.approval_status !== 'approved'
+                                          ? bike.approval_status === 'rejected'
+                                              ? 'Listing Rejected'
+                                              : 'Awaiting Superadmin Approval'
+                                          : bike.status !== 'available'
+                                            ? 'Currently Unavailable'
+                                            : 'Reserve'}
                                 </Button>
 
                                 <p className="text-center text-sm text-gray-600">You won't be charged yet</p>

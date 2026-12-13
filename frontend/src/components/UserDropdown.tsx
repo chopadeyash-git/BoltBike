@@ -1,5 +1,6 @@
-import { User, Heart, Calendar, Star, ChevronDown, LogOut, Settings } from 'lucide-react';
+import { User, Heart, Calendar, Star, ChevronDown, LogOut, Settings, ShieldCheck, Shield, LayoutGrid } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
     DropdownMenu,
@@ -66,53 +67,87 @@ const UserDropdown = ({
             <DropdownMenuContent align={align} className="w-56">
                 <DropdownMenuLabel>
                     <div className="flex flex-col space-y-1">
-                        <p className="text-sm font-medium leading-none">
-                            {user.first_name} {user.last_name}
-                        </p>
+                        <div className="flex items-center justify-between gap-2">
+                            <p className="text-sm font-medium leading-none">
+                                {user.first_name} {user.last_name}
+                            </p>
+                            <Badge variant="outline" className="text-[10px] capitalize px-1.5 py-0">
+                                {user.role}
+                            </Badge>
+                        </div>
                         <p className="text-xs leading-none text-muted-foreground">{user.email}</p>
                     </div>
                 </DropdownMenuLabel>
                 <DropdownMenuSeparator />
 
-                <DropdownMenuItem asChild>
-                    <Link to="/dashboard" className="cursor-pointer">
-                        <User className="h-4 w-4 mr-2" />
-                        Dashboard
-                    </Link>
-                </DropdownMenuItem>
+                {user.role === 'superadmin' && (
+                    <DropdownMenuItem asChild>
+                        <Link to="/superadmin" className="cursor-pointer font-medium text-rose-600">
+                            <ShieldCheck className="h-4 w-4 mr-2" />
+                            Superadmin Panel
+                        </Link>
+                    </DropdownMenuItem>
+                )}
 
-                <DropdownMenuItem asChild>
-                    <Link to="/my-bikes" className="cursor-pointer">
-                        <Heart className="h-4 w-4 mr-2" />
-                        My Bikes
-                    </Link>
-                </DropdownMenuItem>
+                {user.role === 'admin' && (
+                    <DropdownMenuItem asChild>
+                        <Link to="/admin" className="cursor-pointer font-medium">
+                            <Shield className="h-4 w-4 mr-2" />
+                            Admin Panel
+                        </Link>
+                    </DropdownMenuItem>
+                )}
 
-                <DropdownMenuItem asChild>
-                    <Link to="/bookings" className="cursor-pointer">
-                        <Calendar className="h-4 w-4 mr-2" />
-                        Bookings
-                    </Link>
-                </DropdownMenuItem>
+                {user.role === 'customer' && (
+                    <>
+                        <DropdownMenuItem asChild>
+                            <Link to="/customer" className="cursor-pointer">
+                                <LayoutGrid className="h-4 w-4 mr-2" />
+                                Customer Portal
+                            </Link>
+                        </DropdownMenuItem>
 
-                <DropdownMenuItem asChild>
-                    <Link to="/reviews" className="cursor-pointer">
-                        <Star className="h-4 w-4 mr-2" />
-                        Reviews
-                    </Link>
-                </DropdownMenuItem>
+                        <DropdownMenuItem asChild>
+                            <Link to="/dashboard" className="cursor-pointer">
+                                <User className="h-4 w-4 mr-2" />
+                                Dashboard
+                            </Link>
+                        </DropdownMenuItem>
 
-                <DropdownMenuItem asChild>
-                    <Link to="/favorites" className="cursor-pointer">
-                        <Heart className="h-4 w-4 mr-2" />
-                        Favorites
-                    </Link>
-                </DropdownMenuItem>
+                        <DropdownMenuItem asChild>
+                            <Link to="/my-bikes" className="cursor-pointer">
+                                <Heart className="h-4 w-4 mr-2" />
+                                My Bikes
+                            </Link>
+                        </DropdownMenuItem>
+
+                        <DropdownMenuItem asChild>
+                            <Link to="/bookings" className="cursor-pointer">
+                                <Calendar className="h-4 w-4 mr-2" />
+                                Bookings
+                            </Link>
+                        </DropdownMenuItem>
+
+                        <DropdownMenuItem asChild>
+                            <Link to="/reviews" className="cursor-pointer">
+                                <Star className="h-4 w-4 mr-2" />
+                                Reviews
+                            </Link>
+                        </DropdownMenuItem>
+
+                        <DropdownMenuItem asChild>
+                            <Link to="/favorites" className="cursor-pointer">
+                                <Heart className="h-4 w-4 mr-2" />
+                                Favorites
+                            </Link>
+                        </DropdownMenuItem>
+                    </>
+                )}
 
                 <DropdownMenuSeparator />
 
                 <DropdownMenuItem asChild>
-                    <Link to="/profile" className="cursor-pointer">
+                    <Link to="/dashboard?tab=profile" className="cursor-pointer">
                         <Settings className="h-4 w-4 mr-2" />
                         Profile Settings
                     </Link>
