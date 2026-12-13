@@ -1,3 +1,6 @@
+import ScanBooking from '@/components/ScanBooking';
+import { NearbyFilter } from '@/components/LocationControls';
+import type { SearchArea } from '@/lib/types/bike';
 import { useState, useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Grid, List, Map as MapIcon, SlidersHorizontal, Search, Loader } from 'lucide-react';
@@ -26,6 +29,7 @@ const DEFAULT_PRICE_RANGE: [number, number] = [0, 2000];
 const DEFAULT_BATTERY_RANGE: [number, number] = [0, 200];
 
 const Bikes = () => {
+    const [area, setArea] = useState<SearchArea>();
     const [searchParams, setSearchParams] = useSearchParams();
     const [viewMode, setViewMode] = useState<'grid' | 'list' | 'map'>('grid');
     const [currentPage, setCurrentPage] = useState(1);
@@ -61,7 +65,7 @@ const Bikes = () => {
         ...(filters.priceRange[1] < DEFAULT_PRICE_RANGE[1] && { max_price: filters.priceRange[1] }),
         ...(filters.batteryRange[0] > DEFAULT_BATTERY_RANGE[0] && { min_battery: filters.batteryRange[0] }),
         ...(filters.batteryRange[1] < DEFAULT_BATTERY_RANGE[1] && { max_battery: filters.batteryRange[1] }),
-        page: currentPage,
+        page: viewMode === 'map' ? 1 : currentPage,
         page_size: itemsPerPage,
         // Set ordering based on sortBy
         ordering: (() => {
@@ -73,12 +77,12 @@ const Bikes = () => {
                 case 'newest':
                     return '-created_at';
                 default:
-                    return '-created_at';
+                    return area ? 'distance_km' : '-created_at';
             }
         })(),
     };
 
-    const { data: bikeResponse, isLoading, error } = useBikes(apiFilters);
+    const { data: bikeResponse, isLoading, error } = useBikes(apiFilters, area, viewMode === 'map');
 
     // Transform bikes for BikeCard component
     const bikes = bikeResponse?.data?.results || [];
@@ -94,6 +98,7 @@ const Bikes = () => {
     );
 
     const resetFilters = () => {
+        setArea(undefined);
         setFilters({
             search: '',
             type: '',
@@ -228,7 +233,7 @@ const Bikes = () => {
                                     <SelectValue />
                                 </SelectTrigger>
                                 <SelectContent>
-                                    <SelectItem value="relevance">Relevance</SelectItem>
+                                    <SelectItem value="relevance">{area ? "Nearest first" : "Relevance"}</SelectItem>
                                     <SelectItem value="price-low">Price: Low to High</SelectItem>
                                     <SelectItem value="price-high">Price: High to Low</SelectItem>
                                     <SelectItem value="rating">Highest Rated</SelectItem>
@@ -319,15 +324,20 @@ const Bikes = () => {
                         <h1 className="text-2xl font-bold text-gray-900">E-bikes for rent</h1>
                         <p className="text-gray-600">
                             {totalCount} bikes available
-                            {totalPages > 1 && (
+                            {viewMode !== 'map' && totalPages > 1 && (
                                 <span className="ml-2 text-sm">
                                     • Page {currentPage} of {totalPages}
                                 </span>
                             )}
                         </p>
                     </div>
+                    <ScanBooking />
                 </div>
 
+                <NearbyFilter area={area} onChange={next => {
+                    setCurrentPage(1);
+                    setArea(next);
+                }} />
                 {isLoading ? (
                     <div className="flex justify-center items-center py-12">
                         <Loader className="h-8 w-8 animate-spin text-gray-500" />
@@ -338,7 +348,7 @@ const Bikes = () => {
                         <p className="text-red-500">Error loading bikes. Please try again.</p>
                     </div>
                 ) : viewMode === 'map' ? (
-                    <BikeMap bikes={bikes} />
+                    <BikeMap bikes={bikes} area={area} />
                 ) : (
                     <>
                         <div

@@ -61,12 +61,12 @@ export const useLogin = () => {
             const responseData: AuthResponse = await response.json();
 
             if (!response.ok) {
-                const errorMessage = responseData.message || (responseData as any).detail || 'Login failed';
+                const errorMessage = responseData.message || responseData.detail || 'Login failed';
                 throw new Error(errorMessage);
             }
 
             // Handle custom response format
-            if (responseData.hasOwnProperty('success') && responseData.hasOwnProperty('data')) {
+            if (Object.prototype.hasOwnProperty.call(responseData, 'success') && Object.prototype.hasOwnProperty.call(responseData, 'data')) {
                 if (!responseData.success) {
                     throw new Error(responseData.message || 'Login failed');
                 }
@@ -98,8 +98,8 @@ export const useGoogleAuth = () => {
 
             const responseData: AuthResponse = await response.json();
 
-            if (!response.ok || (responseData.hasOwnProperty('success') && !responseData.success)) {
-                const errorMessage = responseData.message || (responseData as any).detail || 'Google authentication failed';
+            if (!response.ok || (Object.prototype.hasOwnProperty.call(responseData, 'success') && !responseData.success)) {
+                const errorMessage = responseData.message || responseData.detail || 'Google authentication failed';
                 throw new Error(errorMessage);
             }
 
@@ -111,6 +111,7 @@ export const useGoogleAuth = () => {
 
 // Signup mutation
 export const useSignup = () => {
+    const location = useLocation();
     const navigate = useNavigate();
 
     return useMutation({
@@ -124,12 +125,12 @@ export const useSignup = () => {
             const responseData: APIResponse<User> = await response.json();
 
             if (!response.ok) {
-                const errorMessage = responseData.message || (responseData as any).detail || 'Signup failed';
+                const errorMessage = responseData.message || responseData.detail || 'Signup failed';
                 throw new Error(errorMessage);
             }
 
             // Handle custom response format
-            if (responseData.hasOwnProperty('success') && responseData.hasOwnProperty('data')) {
+            if (Object.prototype.hasOwnProperty.call(responseData, 'success') && Object.prototype.hasOwnProperty.call(responseData, 'data')) {
                 if (!responseData.success) {
                     throw new Error(responseData.message || 'Signup failed');
                 }
@@ -139,7 +140,7 @@ export const useSignup = () => {
             return responseData as unknown as User;
         },
         onSuccess: () => {
-            navigate('/login');
+            navigate('/login', { state: location.state });
         },
     });
 };
@@ -168,7 +169,7 @@ export const useUser = () => {
             }
 
             // Handle custom response format
-            if (responseData.hasOwnProperty('success') && responseData.hasOwnProperty('data')) {
+            if (Object.prototype.hasOwnProperty.call(responseData, 'success') && Object.prototype.hasOwnProperty.call(responseData, 'data')) {
                 if (!responseData.success) {
                     throw new Error(responseData.message || 'Failed to fetch user');
                 }
@@ -258,7 +259,7 @@ export const useUpdateUser = () => {
             }
 
             // Handle custom response format
-            if (responseData.hasOwnProperty('success') && responseData.hasOwnProperty('data')) {
+            if (Object.prototype.hasOwnProperty.call(responseData, 'success') && Object.prototype.hasOwnProperty.call(responseData, 'data')) {
                 if (!responseData.success) {
                     throw new Error(responseData.message || 'Profile update failed');
                 }

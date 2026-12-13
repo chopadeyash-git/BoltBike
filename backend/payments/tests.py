@@ -92,32 +92,34 @@ class RazorpayPaymentTests(APITestCase):
     @override_settings(RAZORPAY_KEY_ID="rzp_test_123", RAZORPAY_KEY_SECRET="secret_123")
     @patch("payments.views.razorpay.Client")
     def test_invalid_signature_marks_payment_failed(self, mock_client_cls):
-        Payment.objects.create(
+        payment = Payment.objects.create(
             booking=self.booking,
             amount=Decimal("1000.00"),
             razorpay_order_id="order_bad_1",
             status=PaymentStatus.PENDING,
         )
-        mock_client = MagicMock()
-        mock_client.utility.verify_payment_signature.side_effect = (
+        mock_client_cls.return_value.utility.verify_payment_signature.side_effect = (
             razorpay.errors.SignatureVerificationError("Invalid signature")
         )
-        mock_client_cls.return_value = mock_client
-
         self.client.force_authenticate(user=self.renter)
-        verify_resp = self.client.post(
-            self.verify_url,
-            {
-                "booking_id": self.booking.id,
-                "razorpay_order_id": "order_bad_1",
-                "razorpay_payment_id": "pay_bad_2",
-                "razorpay_signature": "bad_sig",
-            },
-            format="json",
-        )
-        self.assertEqual(verify_resp.status_code, status.HTTP_400_BAD_REQUEST)
-        payment = Payment.objects.get(booking=self.booking)
-        self.assertEqual(payment.status, PaymentStatus.FAILED)
+        payload = {
+            "booking_id": self.booking.id,
+            "razorpay_order_id": "order_bad_1",
+            "razorpay_payment_id": "pay_bad_2",
+            "razorpay_signature": "bad_sig",
+        }
+        for initial, expected in (
+            (PaymentStatus.PENDING, PaymentStatus.FAILED),
+            (PaymentStatus.COMPLETED, PaymentStatus.COMPLETED),
+            (PaymentStatus.REFUNDED, PaymentStatus.REFUNDED),
+        ):
+            with self.subTest(initial=initial):
+                payment.status = initial
+                payment.save(update_fields=["status"])
+                response = self.client.post(self.verify_url, payload, format="json")
+                self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+                payment.refresh_from_db()
+                self.assertEqual(payment.status, expected)
 
     def test_other_user_cannot_create_order_for_booking(self):
         self.client.force_authenticate(user=self.owner)

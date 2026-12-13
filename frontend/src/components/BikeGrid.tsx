@@ -10,7 +10,7 @@ import BikeMap from './BikeMap';
 const BikeGrid = () => {
     const { data: homePageData, isLoading, error } = useHomePageData();
     const { filterState, isPriceInRange } = useFilter();
-    const allBikes = homePageData?.data?.bikes || [];
+    const allBikes = useMemo(() => homePageData?.data?.bikes || [], [homePageData]);
 
     // Filter bikes based on filter state
     const bikes = useMemo(() => {
@@ -29,7 +29,7 @@ const BikeGrid = () => {
 
             return true;
         });
-    }, [allBikes, filterState.selectedTypes, filterState.priceRange, isPriceInRange]);
+    }, [allBikes, filterState.selectedTypes, isPriceInRange]);
 
     return (
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">

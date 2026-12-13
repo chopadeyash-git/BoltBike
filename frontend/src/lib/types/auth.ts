@@ -23,7 +23,7 @@ export interface AuthTokenData {
     role?: UserRole;
 }
 
-export interface AuthResponse extends APIResponse<AuthTokenData> {}
+export type AuthResponse = APIResponse<AuthTokenData>;
 
 export interface User {
     id: number;

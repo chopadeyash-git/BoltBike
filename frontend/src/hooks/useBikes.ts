@@ -1,5 +1,5 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Bike, CreateBikeData, UpdateBikeData, BikeFilters, BikeImage } from '@/lib/types/bike';
+import { Bike, CreateBikeData, UpdateBikeData, BikeFilters, BikeImage, SearchArea } from '@/lib/types/bike';
 import { APIResponse, PaginatedAPIResponse } from '@/lib/types/api';
 import { useToast } from '@/hooks/use-toast';
 import { API_BASE_URL, apiRequest, buildQueryString, getAuthToken } from '@/lib/utils/apiRequest';
@@ -7,10 +7,12 @@ import { API_BASE_URL, apiRequest, buildQueryString, getAuthToken } from '@/lib/
 // API Functions
 const bikeApi = {
     // List bikes with optional filtering
-    list: async (filters: BikeFilters = {}): Promise<PaginatedAPIResponse<Bike>> => {
+    list: async (filters: BikeFilters = {}, area?: SearchArea): Promise<PaginatedAPIResponse<Bike>> => {
         const queryString = buildQueryString(filters);
-        const url = `/bikes/${queryString ? `?${queryString}` : ''}`;
-        return await apiRequest<PaginatedAPIResponse<Bike>>(url);
+        const path = area ? '/bikes/nearby/' : '/bikes/';
+        return apiRequest(path + (queryString ? '?' + queryString : ''), area ? {
+            method: 'POST', body: JSON.stringify(area), cache: 'no-store',
+        } : {});
     },
 
     // Get a specific bike by ID
@@ -51,14 +53,14 @@ const bikeApi = {
         if (!response.ok) {
             const errorMessage =
                 responseData.message ||
-                (responseData as any).detail ||
-                (responseData as any).error ||
+                responseData.detail ||
+                responseData.error ||
                 `HTTP ${response.status}`;
             throw new Error(errorMessage);
         }
 
         // Handle custom response format
-        // if (responseData.hasOwnProperty('success') && responseData.hasOwnProperty('data')) {
+        // if (Object.prototype.hasOwnProperty.call(responseData, 'success') && Object.prototype.hasOwnProperty.call(responseData, 'data')) {
         //     if (!responseData.success) {
         //         throw new Error(responseData.message || 'Request failed');
         //     }
@@ -111,13 +113,13 @@ const bikeApi = {
             if (!response.ok) {
                 const errorMessage =
                     responseData.message ||
-                    (responseData as any).detail ||
-                    (responseData as any).error ||
+                    responseData.detail ||
+                    responseData.error ||
                     `HTTP ${response.status}`;
                 throw new Error(errorMessage);
             }
 
-            return responseData.data || (responseData as any);
+            return responseData.data || (responseData as unknown as Bike);
         } else {
             // Use JSON for text-only updates
             const responseData = await apiRequest<APIResponse<Bike>>(`/bikes/${id}/`, {
@@ -176,14 +178,14 @@ const bikeImageApi = {
         if (!response.ok) {
             const errorMessage =
                 responseData.message ||
-                (responseData as any).detail ||
-                (responseData as any).error ||
+                responseData.detail ||
+                responseData.error ||
                 `HTTP ${response.status}`;
             throw new Error(errorMessage);
         }
 
         // Handle custom response format
-        if (responseData.hasOwnProperty('success') && responseData.hasOwnProperty('data')) {
+        if (Object.prototype.hasOwnProperty.call(responseData, 'success') && Object.prototype.hasOwnProperty.call(responseData, 'data')) {
             if (!responseData.success) {
                 throw new Error(responseData.message || 'Request failed');
             }
@@ -228,20 +230,33 @@ export const bikeKeys = {
 };
 
 // Bikes List Hook
-export const useBikes = (filters: BikeFilters = {}) => {
+export const useBikes = (filters: BikeFilters = {}, area?: SearchArea, allPages = false) => {
     return useQuery<PaginatedAPIResponse<Bike>, Error>({
-        queryKey: bikeKeys.list(filters),
-        queryFn: () => bikeApi.list(filters),
-        staleTime: 1000 * 60 * 5, // 5 minutes
-        retry: 2,
+        queryKey: [...bikeKeys.list(filters), area, allPages],
+        queryFn: async ({ signal }) => {
+            const first = await bikeApi.list(filters, area);
+            if (!allPages || !first.data.next) return first;
+            const results = [...first.data.results];
+            let next = first.data.next;
+            for (let page = 2; next && !signal.aborted; page++) {
+                const response = await bikeApi.list({ ...filters, page }, area);
+                results.push(...response.data.results);
+                next = response.data.next;
+            }
+            return { ...first, data: { ...first.data, results, next: null } };
+        },
+        staleTime: area ? 15000 : 300000,
+        gcTime: area ? 0 : 300000,
+        retry: 1,
     });
 };
 
 // Single Bike Hook
-export const useBike = (id: number) => {
+export const useBike = (id: number, refresh = false) => {
     return useQuery({
         queryKey: bikeKeys.detail(id),
         queryFn: () => bikeApi.get(id),
+        refetchOnMount: refresh ? "always" : true,
         enabled: !!id,
         staleTime: 1000 * 60 * 10, // 10 minutes
     });

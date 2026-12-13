@@ -1,3 +1,5 @@
+import { NearbyFilter } from '@/components/LocationControls';
+import type { SearchArea } from '@/lib/types/bike';
 import { useState } from 'react';
 import { Loader } from 'lucide-react';
 import { Card, CardContent } from '@/components/ui/card';
@@ -9,14 +11,15 @@ import { BikeType } from '@/lib/types/bike';
 import { BIKE_TYPES } from '@/lib/constants/bike';
 
 const Map = () => {
+    const [area, setArea] = useState<SearchArea>();
     const [searchQuery, setSearchQuery] = useState('');
     const [selectedType, setSelectedType] = useState('');
 
     const { data: bikeResponse, isLoading, error } = useBikes({
         ...(searchQuery && { search: searchQuery }),
         ...(selectedType && { bike_type: selectedType as BikeType }),
-        page_size: 100,
-    });
+        available_only: true,
+    }, area, true);
 
     const bikes = bikeResponse?.data?.results || [];
 
@@ -61,7 +64,7 @@ const Map = () => {
                     </CardContent>
                 </Card>
 
-                {/* Map Component */}
+                <NearbyFilter area={area} onChange={setArea} />
                 {isLoading ? (
                     <div className="flex justify-center items-center py-12">
                         <Loader className="h-8 w-8 animate-spin text-gray-500" />
@@ -72,7 +75,7 @@ const Map = () => {
                         <p className="text-red-500">Error loading bikes for map. Please try again.</p>
                     </div>
                 ) : (
-                    <BikeMap bikes={bikes} />
+                    <BikeMap bikes={bikes} area={area} />
                 )}
             </div>
         </div>

@@ -1,6 +1,7 @@
 from django.urls import path
 
 from .views import (
+    ChangePasswordAPIView,
     SignupAPIView,
     TokenRefreshAPIView,
     LoginAPIView,
@@ -15,6 +16,7 @@ from .views import (
 app_name = "users"
 
 urlpatterns = [
+    path("auth/change-password/", ChangePasswordAPIView.as_view(), name="change-password"),
     path("auth/token/", LoginAPIView.as_view(), name="login"),
     path("auth/token/refresh/", TokenRefreshAPIView.as_view(), name="refresh"),
     path("auth/signup/", SignupAPIView.as_view(), name="signup"),

@@ -13,6 +13,7 @@ interface BookingProcessProps {
     bikeTitle: string;
     hourlyRate?: number;
     dailyRate: number;
+    deposit: number;
     onClose: () => void;
     onSuccess?: (bookingId: number) => void;
 }
@@ -24,7 +25,7 @@ const formatLocalDate = (date: Date) => {
     return `${year}-${month}-${day}`;
 };
 
-const BookingProcess = ({ bikeId, bikeTitle, hourlyRate, dailyRate, onClose, onSuccess }: BookingProcessProps) => {
+const BookingProcess = ({ bikeId, bikeTitle, hourlyRate, dailyRate, deposit, onClose, onSuccess }: BookingProcessProps) => {
     const todayStr = formatLocalDate(new Date());
     const tomorrow = new Date();
     tomorrow.setDate(tomorrow.getDate() + 1);
@@ -143,6 +144,7 @@ const BookingProcess = ({ bikeId, bikeTitle, hourlyRate, dailyRate, onClose, onS
 
                 const response = await createBooking.mutateAsync({
                     bike_id: bikeId,
+                    expected_deposit: deposit,
                     start_time: startDateTime.toISOString(),
                     end_time: endDateTime.toISOString(),
                 });
@@ -220,6 +222,14 @@ const BookingProcess = ({ bikeId, bikeTitle, hourlyRate, dailyRate, onClose, onS
                 </CardHeader>
 
                 <CardContent className="space-y-6">
+                    {step === 2 && <p className="mb-4 rounded-lg bg-slate-50 p-3 text-sm text-slate-700">
+                        Approved rentals receive a full refund when you cancel at least 24 hours before pickup, or 50% later.
+                        Pending requests and owner cancellations receive a full refund. Deposits are returned in full.
+                    </p>}
+                    {deposit > 0 && <p className="mb-4 rounded-lg bg-amber-50 p-3 text-sm text-amber-950">
+                        Refundable deposit ₹{deposit.toFixed(2)} · Pay separately after approval and before pickup.
+                        The owner releases it after return. Damage deductions require your approval.
+                    </p>}
                     {/* Step 1: Dates & Time */}
                     {step === 1 && (
                         <div className="space-y-4">
@@ -305,7 +315,7 @@ const BookingProcess = ({ bikeId, bikeTitle, hourlyRate, dailyRate, onClose, onS
                                 </div>
                                 <hr />
                                 <div className="flex justify-between font-semibold text-lg">
-                                    <span>Total Payable</span>
+                                    <span>Rental payable now</span>
                                     <span>₹{totalAmount.toFixed(2)}</span>
                                 </div>
                             </div>

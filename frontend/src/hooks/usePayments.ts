@@ -26,7 +26,7 @@ declare global {
     interface Window {
         Razorpay?: new (options: Record<string, unknown>) => {
             open: () => void;
-            on: (event: string, handler: (resp: any) => void) => void;
+            on: (event: string, handler: (resp: { error?: { description?: string } }) => void) => void;
         };
     }
 }
@@ -59,10 +59,14 @@ export const useRazorpayPayment = () => {
     const payForBooking = async ({
         bookingId,
         bikeTitle,
+        extraHours,
+        deposit = false,
         onVerified,
     }: {
         bookingId: number;
         bikeTitle: string;
+        extraHours?: number;
+        deposit?: boolean;
         onVerified?: (razorpayPaymentId: string) => void;
     }) => {
         setIsPaying(true);
@@ -72,9 +76,11 @@ export const useRazorpayPayment = () => {
                 throw new Error('Failed to load Razorpay Checkout SDK.');
             }
 
-            const orderResp = await apiRequest<APIResponse<RazorpayOrderResponse>>('/payments/create-order/', {
+            const extra = extraHours !== undefined;
+            const endpoint = deposit ? '/payments/deposits/' + bookingId + '/' : '/bookings/' + bookingId + '/extra/';
+            const orderResp = await apiRequest<APIResponse<RazorpayOrderResponse>>(extra || deposit ? endpoint : '/payments/create-order/', {
                 method: 'POST',
-                body: JSON.stringify({ booking_id: bookingId }),
+                body: JSON.stringify(deposit ? { action: 'order' } : extra ? { hours: extraHours } : { booking_id: bookingId }),
             });
 
             const order = orderResp.data;
@@ -101,9 +107,10 @@ export const useRazorpayPayment = () => {
                     },
                     handler: async (response: RazorpaySuccessPayload) => {
                         try {
-                            await apiRequest('/payments/verify/', {
+                            const verified = await apiRequest<{ status?: string; message?: string; data?: { cancelled?: boolean } }>(extra || deposit ? endpoint : '/payments/verify/', {
                                 method: 'POST',
                                 body: JSON.stringify({
+                                    action: deposit ? "verify" : undefined,
                                     booking_id: bookingId,
                                     razorpay_order_id: response.razorpay_order_id,
                                     razorpay_payment_id: response.razorpay_payment_id,
@@ -112,7 +119,13 @@ export const useRazorpayPayment = () => {
                             });
 
                             queryClient.invalidateQueries({ queryKey: bookingKeys.all });
-                            toast.success('Payment verified and booking confirmed!');
+                            if (verified.status === 'review') throw new Error(verified.message || 'Payment requires review.');
+                            if (verified.data?.cancelled) {
+                                toast.info(verified.message);
+                                resolve();
+                                return;
+                            }
+                            toast.success(extra || deposit ? verified.message : 'Payment verified and booking confirmed!');
                             onVerified?.(response.razorpay_payment_id);
                             resolve();
                         } catch (err) {
@@ -126,7 +139,7 @@ export const useRazorpayPayment = () => {
                     },
                 });
 
-                rzp.on('payment.failed', (failure: any) => {
+                rzp.on('payment.failed', (failure) => {
                     reject(new Error(failure?.error?.description || 'Razorpay payment failed.'));
                 });
 

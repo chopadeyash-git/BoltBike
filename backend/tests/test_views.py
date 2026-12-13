@@ -215,9 +215,13 @@ class TestUserViews:
 
     def test_change_password(self, authenticated_user_client, user):
         """Test changing user password."""
-        # Note: The change password endpoint doesn't exist in the current URLs
-        # This test is skipped until the endpoint is implemented
-        pytest.skip("Change password endpoint not implemented yet")
+        url = reverse("users:change-password")
+        data = {"current_password": "wrong", "new_password": "BetterPass-9275!"}
+        assert authenticated_user_client.post(url, data).status_code == 400
+        data["current_password"] = "testpass123"
+        assert authenticated_user_client.post(url, data).status_code == 200
+        user.refresh_from_db()
+        assert user.check_password(data["new_password"])
 
 
 @pytest.mark.views
@@ -282,15 +286,19 @@ class TestBookingViews:
 
     def test_approve_booking_owner(self, authenticated_owner_client, booking):
         """Test approving a booking as the bike owner."""
-        # Note: The approve-booking endpoint doesn't exist in the current URLs
-        # This test is skipped until the endpoint is implemented
-        pytest.skip("Approve booking endpoint not implemented yet")
+        url = reverse("bookings:booking-status-update", kwargs={"pk": booking.pk})
+        response = authenticated_owner_client.patch(url, {"status": "approved"}, format="json")
+        assert response.status_code == 200
+        booking.refresh_from_db()
+        assert booking.status == "approved"
 
     def test_approve_booking_non_owner(self, authenticated_user_client, booking):
         """Test that non-owners cannot approve bookings."""
-        # Note: The approve-booking endpoint doesn't exist in the current URLs
-        # This test is skipped until the endpoint is implemented
-        pytest.skip("Approve booking endpoint not implemented yet")
+        url = reverse("bookings:booking-status-update", kwargs={"pk": booking.pk})
+        response = authenticated_user_client.patch(url, {"status": "approved"}, format="json")
+        assert response.status_code == 400
+        booking.refresh_from_db()
+        assert booking.status == "requested"
 
     def test_cancel_booking_renter(self, authenticated_user_client, booking):
         """Test cancelling a booking as the renter."""
@@ -360,3 +368,41 @@ class TestViewIntegration:
         # Check that bike is still available (pending approval)
         bike.refresh_from_db()
         assert bike.status == BikeStatus.AVAILABLE
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("state", [BookingStatus.APPROVED, BookingStatus.ACTIVE])
+def test_scheduled_command_requires_handover(booking, state):
+    from django.core.management import call_command
+    from django.utils import timezone
+
+    booking.status = state
+    booking.start_time = timezone.now() - timedelta(hours=2)
+    booking.end_time = timezone.now() - timedelta(hours=1)
+    booking.save()
+    call_command("update_booking_statuses")
+    booking.refresh_from_db()
+    assert booking.status == state
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("role", ["my-bookings", "bike-bookings"])
+def test_booking_filter_includes_older_pages(booking, authenticated_user_client, role):
+    from bookings.models import Booking
+    from rest_framework.settings import api_settings
+
+    if role == "bike-bookings":
+        authenticated_user_client.force_authenticate(user=booking.bike.owner)
+    for i in range(1, api_settings.PAGE_SIZE + 1):
+        Booking.objects.create(
+            bike=booking.bike, renter=booking.renter, total_price=booking.total_price,
+            start_time=booking.start_time + timedelta(days=i * 7),
+            end_time=booking.end_time + timedelta(days=i * 7),
+            status=BookingStatus.CANCELLED,
+        )
+    url = reverse(f"bookings:{role}")
+    first = authenticated_user_client.get(url).data["data"]
+    assert first["next"]
+    for params in ({"page": 2}, {"status": booking.status}):
+        result = authenticated_user_client.get(url, params).data["data"]
+        assert [item["id"] for item in result["results"]] == [booking.pk]

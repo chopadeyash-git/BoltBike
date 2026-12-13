@@ -1,5 +1,7 @@
+import { BookingCode } from '@/components/BookingQr';
+import { bookingPath } from '@/lib/utils/bookingQr';
 import { useState } from 'react';
-import { useParams, Link } from 'react-router-dom';
+import { useParams, useNavigate, useSearchParams, Link } from 'react-router-dom';
 import {
     ArrowLeft,
     Heart,
@@ -40,6 +42,9 @@ import { toast } from 'sonner';
 
 const BikeDetails = () => {
     const { id } = useParams();
+    const [params, setParams] = useSearchParams();
+    const qr = params.get('book') === 'qr';
+    const navigate = useNavigate();
     const bikeId = parseInt(id || '0');
     const [currentImageIndex, setCurrentImageIndex] = useState(0);
     const [checkIn, setCheckIn] = useState('');
@@ -49,7 +54,7 @@ const BikeDetails = () => {
     const [showShareModal, setShowShareModal] = useState(false);
 
     // Fetch bike data from API
-    const { data: bikeResponse, isLoading, error } = useBike(bikeId);
+    const { data: bikeResponse, isLoading, error, isFetchedAfterMount } = useBike(bikeId, qr);
     const { data: currentUser } = useUser();
     const bike = bikeResponse?.data;
 
@@ -138,7 +143,24 @@ const BikeDetails = () => {
             ? `${bike.owner.first_name} ${bike.owner.last_name}`
             : 'Bike Owner';
     const hostImage = '/placeholder.svg'; // Default placeholder
-    const pricePerDay = bike.daily_rate || 45;
+    const pricePerDay = bike.daily_rate;
+    const available = bike.approval_status === 'approved' && bike.status === 'available';
+    const ownListing = currentUser?.id === bike.owner?.id;
+    const openBooking = () => {
+        if (!currentUser) {
+            navigate('/login', { state: { from: { pathname: bookingPath(bikeId) } } });
+            return;
+        }
+        setShowBookingProcess(true);
+    };
+    const closeBooking = () => {
+        setShowBookingProcess(false);
+        if (qr) {
+            const next = new URLSearchParams(params);
+            next.delete('book');
+            setParams(next, { replace: true });
+        }
+    };
 
     return (
         <div className="min-h-screen bg-white">
@@ -151,6 +173,11 @@ const BikeDetails = () => {
                     Back to list
                 </Link>
 
+                {qr && <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-rose-50 p-4">
+                    <strong>{bike.title}</strong>
+                    {!available ? <span>Currently unavailable</span> : ownListing ? <span>This is your listing.</span>
+                        : !currentUser ? <Button onClick={openBooking}>Sign in to book</Button> : <span>Choose your rental dates</span>}
+                </div>}
                 {/* Title and Actions */}
                 <div className="flex justify-between items-start mb-6">
                     <div>
@@ -320,7 +347,7 @@ const BikeDetails = () => {
                             <CardContent className="p-6">
                                 <div className="flex items-center justify-between mb-6">
                                     <div>
-                                        <span className="text-2xl font-bold">${pricePerDay}</span>
+                                        <span className="text-2xl font-bold">₹{pricePerDay}</span>
                                         <span className="text-gray-600"> / day</span>
                                     </div>
                                     {reviewsCount > 0 && (
@@ -380,7 +407,7 @@ const BikeDetails = () => {
                                         bike.status !== 'available' ||
                                         Boolean(currentUser?.id && bike.owner?.id === currentUser.id)
                                     }
-                                    onClick={() => setShowBookingProcess(true)}
+                                    onClick={openBooking}
                                 >
                                     {currentUser?.id && bike.owner?.id === currentUser.id
                                         ? 'Your Own Listing'
@@ -401,15 +428,16 @@ const BikeDetails = () => {
             </div>
 
             {/* Booking Process Modal */}
-            {showBookingProcess && (
+            {available && !ownListing && currentUser && (showBookingProcess || (qr && isFetchedAfterMount)) && (
                 <BookingProcess
+                    deposit={Number(bike.security_deposit ?? 0)}
                     bikeId={bikeId}
                     bikeTitle={bike.title}
                     hourlyRate={bike.hourly_rate}
                     dailyRate={bike.daily_rate}
-                    onClose={() => setShowBookingProcess(false)}
+                    onClose={closeBooking}
                     onSuccess={(bookingId) => {
-                        setShowBookingProcess(false);
+                        closeBooking();
                         // Handle successful booking
                         toast.success('Booking request submitted successfully!');
                     }}
@@ -418,10 +446,11 @@ const BikeDetails = () => {
 
             {/* Share Modal */}
             <Dialog open={showShareModal} onOpenChange={setShowShareModal}>
-                <DialogContent className="sm:max-w-md">
+                <DialogContent className="max-h-[90dvh] overflow-auto sm:max-w-md">
                     <DialogHeader>
                         <DialogTitle>Share this bike</DialogTitle>
                     </DialogHeader>
+                    {bike.approval_status === 'approved' && <BookingCode bike={bike} />}
                     <div className="grid grid-cols-2 gap-4 py-4">
                         <Button
                             variant="outline"

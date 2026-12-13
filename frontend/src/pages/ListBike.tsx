@@ -1,3 +1,5 @@
+import { PickupPin } from '@/components/LocationControls';
+import type { Coordinates } from '@/lib/types/bike';
 import { useState } from 'react';
 import { Upload, Plus, X, Loader } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -15,7 +17,7 @@ const ListBike = () => {
     const [formData, setFormData] = useState({
         title: '',
         description: '',
-        price: '',
+        price: '', deposit: '',
         location: '',
         bike_type: 'city' as BikeType,
         batteryRange: '',
@@ -23,6 +25,7 @@ const ListBike = () => {
         weight: '',
         features: [] as string[],
     });
+    const [pin, setPin] = useState<Coordinates>();
     const [images, setImages] = useState<string[]>([]);
     const [imageFiles, setImageFiles] = useState<File[]>([]);
     const [newFeature, setNewFeature] = useState('');
@@ -82,7 +85,10 @@ const ListBike = () => {
             title: formData.title,
             description: formData.description,
             location: formData.location,
+            pickup_lat: pin?.lat,
+            pickup_lng: pin?.lng,
             daily_rate: parseFloat(formData.price),
+            security_deposit: Number(formData.deposit),
             bike_type: formData.bike_type,
             battery_range: parseInt(formData.batteryRange),
             max_speed: parseInt(formData.maxSpeed),
@@ -94,11 +100,11 @@ const ListBike = () => {
         // Create the bike using mutation
         createBikeMutation.mutate(bikeData, {
             onSuccess: () => {
-                // Reset form on success
+                setPin(undefined);
                 setFormData({
                     title: '',
                     description: '',
-                    price: '',
+                    price: '', deposit: '',
                     location: '',
                     bike_type: 'city' as BikeType,
                     batteryRange: '',
@@ -141,7 +147,7 @@ const ListBike = () => {
                                 />
                             </div>
                             <div>
-                                <Label htmlFor="price">Price per Day</Label>
+                                <Label htmlFor="price">Price per Day (₹)</Label>
                                 <Input
                                     type="number"
                                     id="price"
@@ -152,6 +158,11 @@ const ListBike = () => {
                                     required
                                 />
                             </div>
+                        </div>
+                        <div className="mt-4">
+                            <Label htmlFor="deposit">Refundable security deposit (₹)</Label>
+                            <Input id="deposit" type="number" min="0" step="0.01" placeholder="0" name="deposit"
+                                value={formData.deposit} onChange={handleInputChange} />
                         </div>
                         <div className="mt-4">
                             <Label htmlFor="description">Description</Label>
@@ -199,6 +210,7 @@ const ListBike = () => {
                                 </Select>
                             </div>
                         </div>
+                        <PickupPin value={pin} onChange={setPin} />
                     </section>
 
                     {/* Specifications */}

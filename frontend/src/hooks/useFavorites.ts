@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { apiRequest } from '@/lib/utils/apiRequest';
+import { apiRequest, getAuthToken } from '@/lib/utils/apiRequest';
 import type {
     APIResponse,
     Favorite,
@@ -15,6 +15,7 @@ const FAVORITES_BASE_URL = '/favorites';
 export const useFavorites = () => {
     return useQuery<APIResponse<FavoritesListResponse>>({
         queryKey: ['favorites'],
+        enabled: !!getAuthToken(),
         queryFn: () => apiRequest(`${FAVORITES_BASE_URL}/`),
         staleTime: 5 * 60 * 1000, // 5 minutes
     });
@@ -26,7 +27,7 @@ export const useIsFavorite = (bikeId: number) => {
         queryKey: ['favorite-status', bikeId],
         queryFn: () => apiRequest(`${FAVORITES_BASE_URL}/${bikeId}/check/`),
         staleTime: 5 * 60 * 1000, // 5 minutes
-        enabled: !!bikeId,
+        enabled: !!bikeId && !!getAuthToken(),
     });
 };
 
@@ -52,7 +53,7 @@ export const useAddFavorite = () => {
                 data: { is_favorite: true },
             });
         },
-        onError: (error: any) => {
+        onError: () => {
             toast.error('Failed to add to favorites');
         },
     });
@@ -62,7 +63,7 @@ export const useAddFavorite = () => {
 export const useRemoveFavorite = () => {
     const queryClient = useQueryClient();
 
-    return useMutation<APIResponse<any>, Error, number>({
+    return useMutation<APIResponse<unknown>, Error, number>({
         mutationFn: (bikeId: number) =>
             apiRequest(`${FAVORITES_BASE_URL}/${bikeId}/delete/`, {
                 method: 'DELETE',
@@ -76,7 +77,7 @@ export const useRemoveFavorite = () => {
             // Update favorite status for this bike
             queryClient.setQueryData(['favorite-status', bikeId], { success: true, data: { is_favorite: false } });
         },
-        onError: (error: any) => {
+        onError: () => {
             toast.error('Failed to remove from favorites');
         },
     });
@@ -104,7 +105,7 @@ export const useToggleFavorite = () => {
                 data: { is_favorite: isNowFavorite },
             });
         },
-        onError: (error: any) => {
+        onError: () => {
             toast.error('Failed to update favorites');
         },
     });

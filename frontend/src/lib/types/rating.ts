@@ -61,6 +61,4 @@ export interface BikeRatingsResponse {
     };
 }
 
-export interface RateableBooking extends Booking {
-    // Bookings that are completed and haven't been rated yet
-}
+export type RateableBooking = Booking;

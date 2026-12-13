@@ -57,6 +57,30 @@ class BikeSerializer(serializers.ModelSerializer):
         write_only=True, required=False, help_text="ID of the image to set as primary"
     )
 
+    pickup_lat = serializers.FloatField(min_value=-90, max_value=90, required=False, allow_null=True)
+    pickup_lng = serializers.FloatField(min_value=-180, max_value=180, required=False, allow_null=True)
+    distance_km = serializers.FloatField(read_only=True)
+    clear_pickup = serializers.BooleanField(write_only=True, required=False)
+
+    def validate(self, attrs):
+        import math
+        if attrs.pop("clear_pickup", False):
+            attrs.update(pickup_lat=None, pickup_lng=None)
+        if "pickup_lat" in attrs or "pickup_lng" in attrs:
+            coords = [attrs.get("pickup_lat"), attrs.get("pickup_lng")]
+            if (len({"pickup_lat", "pickup_lng"} & attrs.keys()) != 2 or
+                    (coords != [None, None] and not all(v is not None and math.isfinite(v) for v in coords))):
+                raise serializers.ValidationError("Provide both pickup coordinates.")
+            attrs["approximate_pickup"] = False
+        elif self.instance and attrs.get("location", self.instance.location) != self.instance.location:
+            attrs.update(pickup_lat=None, pickup_lng=None, approximate_pickup=False)
+        return attrs
+
+    def validate_security_deposit(self, value):
+        if value < 0 or 0 < value < 1:
+            raise serializers.ValidationError("Enter zero or at least INR 1.")
+        return value
+
     class Meta:
         model = Bike
         fields = (
@@ -64,9 +88,10 @@ class BikeSerializer(serializers.ModelSerializer):
             "owner",
             "title",
             "description",
-            "location",
+            "location", "pickup_lat", "pickup_lng", "approximate_pickup", "distance_km", "clear_pickup",
             "hourly_rate",
             "daily_rate",
+            "security_deposit",
             "bike_type",
             "battery_range",
             "max_speed",
@@ -86,6 +111,7 @@ class BikeSerializer(serializers.ModelSerializer):
             "updated_at",
         )
         read_only_fields = (
+            "approximate_pickup",
             "id",
             "approval_status",
             "rejection_reason",

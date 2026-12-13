@@ -1,3 +1,5 @@
+import BookingChat from './BookingChat';
+import { AccountTools } from './AccountTools';
 import { useState } from 'react';
 import { Menu, X, Zap } from 'lucide-react';
 import { Link, useLocation } from 'react-router-dom';
@@ -77,6 +79,8 @@ const Header = () => {
 
                     {/* Right Account & Mobile Menu Controls */}
                     <div className="flex items-center gap-2 shrink-0">
+                        {user && <BookingChat key={user.id} />}
+                        {user && <AccountTools key={user.id} admin={user.role === "superadmin"} />}
                         <UserDropdown />
 
                         <Button

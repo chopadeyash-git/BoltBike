@@ -1,3 +1,4 @@
+from .nearby import NearbyBikes
 from django.urls import path
 
 from .views import (
@@ -20,6 +21,7 @@ from .views import (
 app_name = "bikes"
 
 urlpatterns = [
+    path("nearby/", NearbyBikes.as_view(), name="nearby"),
     path("", BikeListAPIView.as_view(), name="bike-list"),
     path("create/", BikeCreateAPIView.as_view(), name="bike-create"),
     path("admin/requests/", AdminBikeRequestListAPIView.as_view(), name="admin-bike-requests"),

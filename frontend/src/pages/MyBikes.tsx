@@ -1,3 +1,4 @@
+import { BookingQr } from '@/components/BookingQr';
 import { Plus, Edit, Trash2, ToggleLeft, ToggleRight, Loader, Eye } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -101,7 +102,7 @@ const MyBikes = () => {
                                     <div className="absolute top-2 right-2 flex flex-col items-end gap-1.5">
                                         <ApprovalStatusBadge status={bike.approval_status} />
                                         <Badge className={getBikeStatusColor(bike.status)}>
-                                            {getBikeStatusLabel(bike.status as any)}
+                                            {getBikeStatusLabel(bike.status)}
                                         </Badge>
                                     </div>
                                 </div>
@@ -125,7 +126,7 @@ const MyBikes = () => {
                                     <div className="grid grid-cols-2 gap-4 text-sm mb-4">
                                         <div>
                                             <span className="text-gray-500">Type:</span>
-                                            <span className="ml-1 font-medium">{getBikeTypeLabel(bike.bike_type as any)}</span>
+                                            <span className="ml-1 font-medium">{getBikeTypeLabel(bike.bike_type)}</span>
                                         </div>
                                         <div>
                                             <span className="text-gray-500">Range:</span>
@@ -158,6 +159,7 @@ const MyBikes = () => {
                                         </div>
                                     )}
 
+                                    {bike.approval_status === 'approved' && <BookingQr bike={bike} />}
                                     <div className="flex justify-between items-center">
                                         <div className="flex space-x-2">
                                             <Link to={`/bikes/${bike.id}`}>

@@ -1,3 +1,4 @@
+import { BoundaryHistory } from '@/components/Boundary';
 import { useState } from 'react';
 import {
     ShieldCheck,
@@ -168,6 +169,7 @@ const SuperadminDashboard = () => {
                 </div>
 
                 {/* Main Tabs */}
+                <BoundaryHistory />
                 <Tabs defaultValue="approvals" className="space-y-6">
                     <TabsList className="bg-white border border-slate-200 p-1">
                         <TabsTrigger value="approvals">

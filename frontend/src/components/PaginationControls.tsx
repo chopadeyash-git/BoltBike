@@ -32,7 +32,7 @@ const PaginationControls: React.FC<PaginationControlsProps> = ({
         const halfVisible = Math.floor(maxVisiblePages / 2);
 
         let startPage = Math.max(1, currentPage - halfVisible);
-        let endPage = Math.min(totalPages, startPage + maxVisiblePages - 1);
+        const endPage = Math.min(totalPages, startPage + maxVisiblePages - 1);
 
         // Adjust start page if we're near the end
         if (endPage - startPage < maxVisiblePages - 1) {

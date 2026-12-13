@@ -1,4 +1,7 @@
 from django.conf import settings
+from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import ValidationError
+from django.db import transaction
 from django.contrib.auth import get_user_model
 from rest_framework.views import APIView
 from rest_framework import status
@@ -8,6 +11,7 @@ from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
 from utils.logging import get_logger, log_api_request, log_api_response, log_api_error, log_user_action, log_business_event
 
 from utils.response import api_response
+from utils.email import send_welcome_email
 from utils.authentication import OptionalJWTAuthentication
 from .permissions import IsSuperAdmin, IsAdminOrSuperAdmin, get_user_role
 from .serializers import (
@@ -36,6 +40,7 @@ class SignupAPIView(APIView):
             serializer = SignupSerializer(data=request.data)
             if serializer.is_valid():
                 user = serializer.save()
+                send_welcome_email(user)
                 log_business_event(logger, "user_registered", user_id=str(user.id), 
                                  user_email=user.email)
                 
@@ -287,6 +292,8 @@ class GoogleAuthAPIView(APIView):
 
             user = serializer.validated_data["user"]
             created = serializer.validated_data["created"]
+            if created:
+                send_welcome_email(user)
             refresh = RefreshToken.for_user(user)
             tokens = {
                 "refresh": str(refresh),
@@ -409,3 +416,24 @@ class SuperAdminUserRoleUpdateAPIView(APIView):
             data=UserSerializer(target_user).data,
             status_code=status.HTTP_200_OK,
         )
+
+
+class ChangePasswordAPIView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    @transaction.atomic
+    def post(self, request):
+        user = User.objects.select_for_update().get(pk=request.user.pk)
+        current = request.data.get("current_password")
+        new = request.data.get("new_password")
+        if not isinstance(current, str) or not user.check_password(current):
+            return api_response(False, "Current password is incorrect.", status_code=400)
+        if not isinstance(new, str) or not new.strip() or new == current:
+            return api_response(False, "Choose a different password.", status_code=400)
+        try:
+            validate_password(new, user)
+        except ValidationError as exc:
+            return api_response(False, " ".join(exc.messages), status_code=400)
+        user.set_password(new)
+        user.save(update_fields=["password"])
+        return api_response(True, "Password changed.")

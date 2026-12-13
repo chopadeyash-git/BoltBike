@@ -9,7 +9,7 @@ export const getAuthToken = (): string | null => {
 };
 
 // Base fetch function with authentication
-export const apiRequest = async <T = any>(
+export const apiRequest = async <T = unknown>(
     url: string,
     options: RequestInit = {},
     baseUrl: string = API_BASE_URL,
@@ -32,7 +32,7 @@ export const apiRequest = async <T = any>(
     const responseData: APIResponse<T> = await response.json().catch(() => ({}));
 
     if (!response.ok) {
-        const errorsObj = (responseData as any).errors;
+        const errorsObj = responseData.errors;
         let firstFieldError: string | undefined;
         if (errorsObj && typeof errorsObj === 'object') {
             const firstVal = Object.values(errorsObj)[0];
@@ -46,26 +46,17 @@ export const apiRequest = async <T = any>(
         const errorMessage =
             firstFieldError ||
             responseData.message ||
-            (responseData as any).detail ||
-            (responseData as any).error ||
+            responseData.detail ||
+            responseData.error ||
             `HTTP ${response.status}`;
         throw new Error(errorMessage);
     }
 
-    // Check if response follows our custom format
-    // if (responseData.hasOwnProperty('success') && responseData.hasOwnProperty('data')) {
-    //     if (!responseData.success) {
-    //         throw new Error(responseData.message || 'Request failed');
-    //     }
-    //     return responseData as unknown as T;
-    // }
-
-    // Fallback for responses that don't follow our custom format yet
     return responseData as T;
 };
 
 // Helper function to build query string from filters
-export const buildQueryString = (filters: any): string => {
+export const buildQueryString = (filters: object): string => {
     const params = new URLSearchParams();
 
     Object.entries(filters).forEach(([key, value]) => {

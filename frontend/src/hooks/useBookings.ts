@@ -4,6 +4,10 @@ import { APIResponse, PaginatedAPIResponse } from '@/lib/types/api';
 import { toast } from 'sonner';
 import { apiRequest, buildQueryString } from '@/lib/utils/apiRequest';
 
+type StartOptions = { code?: string; id: number; action: 'start' | 'request' | 'withdraw' | 'confirm' };
+
+type BookingPage = { page?: number; status?: Booking['status'] };
+
 // API Functions
 const bookingApi = {
     // List bookings with optional filtering
@@ -35,32 +39,35 @@ const bookingApi = {
     },
 
     // Cancel a booking
-    cancel: async (id: number): Promise<APIResponse<Booking>> => {
+    cancel: async (id: number, percent: number): Promise<APIResponse<Booking>> => {
         return await apiRequest<APIResponse<Booking>>(`/bookings/${id}/cancel/`, {
+            body: JSON.stringify({ expected_percent: percent }),
             method: 'POST',
         });
     },
 
     // Get user's bookings (as renter)
-    getMyBookings: async (): Promise<PaginatedAPIResponse<Booking>> => {
-        return await apiRequest<PaginatedAPIResponse<Booking>>('/bookings/my-bookings/');
+    getMyBookings: async (filters: BookingPage): Promise<PaginatedAPIResponse<Booking>> => {
+        return await apiRequest<PaginatedAPIResponse<Booking>>(`/bookings/my-bookings/?${buildQueryString(filters)}`);
     },
 
     // Get bookings for user's bikes (as owner)
-    getBikeBookings: async (): Promise<PaginatedAPIResponse<Booking>> => {
-        return await apiRequest<PaginatedAPIResponse<Booking>>('/bookings/bike-bookings/');
+    getBikeBookings: async (filters: BookingPage): Promise<PaginatedAPIResponse<Booking>> => {
+        return await apiRequest<PaginatedAPIResponse<Booking>>(`/bookings/bike-bookings/?${buildQueryString(filters)}`);
     },
 
     // Start a rental (approved -> active)
-    startRental: async (id: number): Promise<APIResponse<Booking>> => {
+    startRental: async ({ id, action, code }: StartOptions): Promise<APIResponse<Booking>> => {
         return await apiRequest<APIResponse<Booking>>(`/bookings/${id}/start/`, {
+            body: JSON.stringify({ action, code }),
             method: 'POST',
         });
     },
 
     // Complete a rental (active -> completed)
-    completeRental: async (id: number): Promise<APIResponse<Booking>> => {
+    completeRental: async ({id, code}: {id: number; code: string}): Promise<APIResponse<Booking>> => {
         return await apiRequest<APIResponse<Booking>>(`/bookings/${id}/complete/`, {
+            body: JSON.stringify({ code }),
             method: 'POST',
         });
     },
@@ -106,19 +113,21 @@ export const useBooking = (id: number) => {
 };
 
 // Get My Bookings Hook
-export const useMyBookings = () => {
+export const useMyBookings = (refresh = false, filters: BookingPage = {}) => {
     return useQuery<PaginatedAPIResponse<Booking>, Error>({
-        queryKey: bookingKeys.myBookings(),
-        queryFn: () => bookingApi.getMyBookings(),
+        queryKey: [...bookingKeys.myBookings(), filters],
+        queryFn: () => bookingApi.getMyBookings(filters),
+        refetchInterval: refresh ? 10000 : false,
         staleTime: 1000 * 60 * 5,
     });
 };
 
 // Get Bike Bookings Hook
-export const useBikeBookings = () => {
+export const useBikeBookings = (refresh = false, filters: BookingPage = {}) => {
     return useQuery<PaginatedAPIResponse<Booking>, Error>({
-        queryKey: bookingKeys.bikeBookings(),
-        queryFn: () => bookingApi.getBikeBookings(),
+        queryKey: [...bookingKeys.bikeBookings(), filters],
+        queryFn: () => bookingApi.getBikeBookings(filters),
+        refetchInterval: refresh ? 10000 : false,
         staleTime: 1000 * 60 * 5,
     });
 };
@@ -176,9 +185,9 @@ export const useUpdateBookingStatus = () => {
 export const useCancelBooking = () => {
     const queryClient = useQueryClient();
 
-    return useMutation<APIResponse<Booking>, Error, number>({
-        mutationFn: (id: number) => bookingApi.cancel(id),
-        onSuccess: (response, bookingId) => {
+    return useMutation<APIResponse<Booking>, Error, { id: number; percent: number }>({
+        mutationFn: ({ id, percent }) => bookingApi.cancel(id, percent),
+        onSuccess: (response, { id: bookingId }) => {
             // Invalidate and refetch bookings
             queryClient.invalidateQueries({ queryKey: bookingKeys.lists() });
             queryClient.invalidateQueries({ queryKey: bookingKeys.myBookings() });
@@ -192,6 +201,7 @@ export const useCancelBooking = () => {
             toast.success(response.message || 'Your booking has been cancelled successfully.');
         },
         onError: (error: Error) => {
+            queryClient.invalidateQueries({ queryKey: bookingKeys.all });
             toast.error(error.message || 'Failed to cancel booking. Please try again.');
         },
     });
@@ -201,9 +211,9 @@ export const useCancelBooking = () => {
 export const useStartRental = () => {
     const queryClient = useQueryClient();
 
-    return useMutation<APIResponse<Booking>, Error, number>({
-        mutationFn: (id: number) => bookingApi.startRental(id),
-        onSuccess: (response, bookingId) => {
+    return useMutation<APIResponse<Booking>, Error, StartOptions>({
+        mutationFn: bookingApi.startRental,
+        onSuccess: (response, { id: bookingId }) => {
             // Invalidate and refetch bookings
             queryClient.invalidateQueries({ queryKey: bookingKeys.lists() });
             queryClient.invalidateQueries({ queryKey: bookingKeys.myBookings() });
@@ -227,9 +237,9 @@ export const useStartRental = () => {
 export const useCompleteRental = () => {
     const queryClient = useQueryClient();
 
-    return useMutation<APIResponse<Booking>, Error, number>({
-        mutationFn: (id: number) => bookingApi.completeRental(id),
-        onSuccess: (response, bookingId) => {
+    return useMutation<APIResponse<Booking>, Error, {id: number; code: string}>({
+        mutationFn: bookingApi.completeRental,
+        onSuccess: (response, {id: bookingId}) => {
             // Invalidate and refetch bookings
             queryClient.invalidateQueries({ queryKey: bookingKeys.lists() });
             queryClient.invalidateQueries({ queryKey: bookingKeys.myBookings() });

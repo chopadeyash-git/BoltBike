@@ -1,19 +1,20 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { MapPin, Star, Battery } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { Bike } from '@/lib/types/bike';
+import { Bike, SearchArea } from '@/lib/types/bike';
 
 interface BikeMapProps {
     bikes: Bike[];
+    area?: SearchArea;
 }
 
 type Coords = [number, number];
 
-const DEFAULT_COORDS: Coords = [18.5204, 73.8567]; // Pune fallback
+const DEFAULT_COORDS: Coords = [18.5204, 73.8567];
 
 const KNOWN_LOCATIONS: Record<string, Coords> = {
     pune: [18.5204, 73.8567],
@@ -33,19 +34,16 @@ const KNOWN_LOCATIONS: Record<string, Coords> = {
 
 const geocodeCache = new Map<string, Coords>();
 
-const getBikeImageUrl = (bike: Bike) =>
-    bike.images.find((img) => img.is_primary)?.image_url || bike.images[0]?.image_url || '/placeholder.svg';
-
-const resolveLocationCoords = async (location: string): Promise<Coords> => {
+const resolveLocationCoords = async (location: string): Promise<Coords | undefined> => {
     const key = location.trim().toLowerCase();
-    if (!key) return DEFAULT_COORDS;
+    if (!key) return;
 
     if (geocodeCache.has(key)) {
         return geocodeCache.get(key)!;
     }
 
     try {
-        const stored = localStorage.getItem(`geo:${key}`);
+        const stored = localStorage.getItem(`pickup-approx:${key}`);
         if (stored) {
             const parsed = JSON.parse(stored) as Coords;
             if (Array.isArray(parsed) && parsed.length === 2) {
@@ -74,7 +72,7 @@ const resolveLocationCoords = async (location: string): Promise<Coords> => {
                 const coords: Coords = [parseFloat(results[0].lat), parseFloat(results[0].lon)];
                 geocodeCache.set(key, coords);
                 try {
-                    localStorage.setItem(`geo:${key}`, JSON.stringify(coords));
+                    localStorage.setItem(`pickup-approx:${key}`, JSON.stringify(coords));
                 } catch {
                     // Ignore storage write failures
                 }
@@ -82,19 +80,42 @@ const resolveLocationCoords = async (location: string): Promise<Coords> => {
             }
         }
     } catch {
-        // Fall back to default coordinates if geocoding fails
+        // Keep unresolved listings in the sidebar.
     }
 
-    geocodeCache.set(key, DEFAULT_COORDS);
-    return DEFAULT_COORDS;
+    return undefined;
 };
 
-const BikeMap = ({ bikes }: BikeMapProps) => {
+const getBikeImageUrl = (bike: Bike) =>
+    bike.images.find((img) => img.is_primary)?.image_url || bike.images[0]?.image_url || '/placeholder.svg';
+
+const BikeMap = ({ bikes: listings, area }: BikeMapProps) => {
+    const [fallbacks, setFallbacks] = useState<Record<string, Coords>>({});
+    useEffect(() => {
+        if (area) return;
+        let stopped = false;
+        const missing = new Set(listings.filter(bike => bike.pickup_lat == null).map(bike => bike.location));
+        async function resolve() {
+            const locations: Record<string, Coords> = {};
+            for (const location of missing) {
+                const coords = await resolveLocationCoords(location);
+                if (stopped) return;
+                if (coords) locations[location] = coords;
+            }
+            if (!stopped && missing.size) setFallbacks(locations);
+        }
+        void resolve();
+        return () => { stopped = true; };
+    }, [area, listings]);
+    const bikes = useMemo(() => listings.map(bike => {
+        const coords = fallbacks[bike.location];
+        if (area || bike.pickup_lat != null || !Array.isArray(coords)) return bike;
+        return { ...bike, pickup_lat: coords[0], pickup_lng: coords[1], approximate_pickup: true };
+    }), [area, listings, fallbacks]);
     const mapContainerRef = useRef<HTMLDivElement>(null);
     const mapInstanceRef = useRef<L.Map | null>(null);
     const markersLayerRef = useRef<L.LayerGroup | null>(null);
     const [selectedBike, setSelectedBike] = useState<Bike | null>(null);
-    const [bikeCoords, setBikeCoords] = useState<Record<number, Coords>>({});
 
     // Initialize Leaflet map with OpenStreetMap tiles (no API token required)
     useEffect(() => {
@@ -120,92 +141,68 @@ const BikeMap = ({ bikes }: BikeMapProps) => {
         };
     }, []);
 
-    // Resolve coordinates for listed bikes
-    useEffect(() => {
-        let cancelled = false;
-
-        const loadCoords = async () => {
-            const resolved: Record<number, Coords> = {};
-            const seenCounts: Record<string, number> = {};
-
-            for (const bike of bikes) {
-                const base = await resolveLocationCoords(bike.location);
-                const bucketKey = `${base[0].toFixed(4)},${base[1].toFixed(4)}`;
-                const index = seenCounts[bucketKey] || 0;
-                seenCounts[bucketKey] = index + 1;
-
-                // Slightly spread markers sharing the same city center
-                const offset = index * 0.004;
-                resolved[bike.id] = [base[0] + offset, base[1] + offset];
-            }
-
-            if (!cancelled) {
-                setBikeCoords(resolved);
-            }
-        };
-
-        loadCoords();
-        return () => {
-            cancelled = true;
-        };
-    }, [bikes]);
-
-    // Render bike price markers and fit map bounds
     useEffect(() => {
         const map = mapInstanceRef.current;
         const layer = markersLayerRef.current;
         if (!map || !layer) return;
-
         layer.clearLayers();
-
-        const bounds: L.LatLngExpression[] = [];
-
-        bikes.forEach((bike) => {
-            const coords = bikeCoords[bike.id];
-            if (!coords) return;
-
-            bounds.push(coords);
-            const isSelected = selectedBike?.id === bike.id;
-
+        const bounds = L.latLngBounds([]);
+        if (area) {
+            const ring = L.circle(area, { radius: area.radius * 1000, color: '#0f766e', fillOpacity: 0.06, weight: 2 });
+            ring.addTo(layer);
+            bounds.extend(ring.getBounds());
+            L.circleMarker(area, { radius: 8, color: '#fff', fillColor: '#2563eb', fillOpacity: 1 })
+                .bindTooltip('Your location').addTo(layer);
+        }
+        const groups = new Map<string, Bike[]>();
+        for (const bike of bikes) {
+            if (bike.pickup_lat == null || bike.pickup_lng == null) continue;
+            const key = bike.pickup_lat + ',' + bike.pickup_lng;
+            const group = groups.get(key) ?? [];
+            group.push(bike);
+            groups.set(key, group);
+        }
+        for (const group of groups.values()) {
+            const bike = group[0];
+            const coords: Coords = [bike.pickup_lat!, bike.pickup_lng!];
+            bounds.extend(coords);
+            const label = group.length > 1 ? group.length + ' bikes' : '₹' + Number(bike.daily_rate);
             const icon = L.divIcon({
                 className: 'custom-bike-price-marker',
-                html: `<div style="
-                    background: ${isSelected ? '#e11d48' : '#ffffff'};
-                    color: ${isSelected ? '#ffffff' : '#111827'};
-                    border: 2px solid ${isSelected ? '#be123c' : '#e11d48'};
-                    border-radius: 9999px;
-                    padding: 4px 10px;
-                    font-size: 12px;
-                    font-weight: 700;
-                    box-shadow: 0 2px 8px rgba(0,0,0,0.2);
-                    white-space: nowrap;
-                    transform: translate(-50%, -50%);
-                ">$${bike.daily_rate}</div>`,
-                iconSize: [0, 0],
+                html: '<div class="rounded-full border-2 border-rose-600 bg-white py-1 text-center text-xs font-bold shadow-md">' + label + '</div>',
+                iconSize: [82, 30],
+                iconAnchor: [41, 36],
+                popupAnchor: [0, -34],
             });
-
-            const marker = L.marker(coords, { icon });
+            const menu = document.createElement('div');
+            menu.className = 'max-h-48 overflow-auto';
+            for (const item of group) {
+                const button = document.createElement('button');
+                button.type = 'button';
+                button.className = 'block w-full border-b py-2 text-left font-semibold text-rose-700';
+                button.textContent = item.title + ' · ₹' + item.daily_rate + '/day';
+                button.onclick = () => setSelectedBike(item);
+                menu.append(button);
+            }
+            const marker = L.marker(coords, { icon, title: group.map(item => item.title).join(', ') });
+            menu.prepend(document.createTextNode(bike.approximate_pickup ? 'Approximate pickup' : 'Pickup point'));
+            marker.bindPopup(menu).addTo(layer);
             marker.on('click', () => setSelectedBike(bike));
-            marker.addTo(layer);
-        });
-
-        if (bounds.length === 1) {
-            map.setView(bounds[0], 13);
-        } else if (bounds.length > 1) {
-            map.fitBounds(bounds as L.LatLngBoundsExpression, { padding: [40, 40] });
         }
-    }, [bikes, bikeCoords, selectedBike]);
+        if (bounds.isValid()) map.fitBounds(bounds, { padding: [30, 30], maxZoom: 15 });
+    }, [area, bikes]);
 
     const handleSelectBike = (bike: Bike) => {
         setSelectedBike(bike);
-        const coords = bikeCoords[bike.id];
-        if (coords && mapInstanceRef.current) {
-            mapInstanceRef.current.setView(coords, 14, { animate: true });
+        if (bike.pickup_lat != null && bike.pickup_lng != null) {
+            mapInstanceRef.current?.setView([bike.pickup_lat, bike.pickup_lng], 15);
         }
     };
 
     return (
         <div className="space-y-6">
+            {area && <p className="text-sm text-slate-600">Blue dot · Your location &nbsp; / &nbsp; Green circle · {area.radius} km search area</p>}
+            {bikes.some(bike => bike.pickup_lat == null) && <p className="text-sm text-slate-600">Listings without pickup pins appear in the list only.</p>}
             {/* Map Container */}
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
                 <div className="lg:col-span-2">
@@ -241,6 +238,8 @@ const BikeMap = ({ bikes }: BikeMapProps) => {
                                         <p className="text-xs text-gray-600 flex items-center mt-1">
                                             <MapPin className="h-3 w-3 mr-1" />
                                             {bike.location}
+                                            {bike.distance_km != null && ' · ' + bike.distance_km.toFixed(2) + ' km'}
+                                            {bike.approximate_pickup && ' · Approximate'}
                                         </p>
                                         <div className="flex items-center justify-between mt-2">
                                             <div className="flex items-center space-x-2">
@@ -254,7 +253,7 @@ const BikeMap = ({ bikes }: BikeMapProps) => {
                                                 </div>
                                             </div>
                                             <div className="text-right">
-                                                <span className="font-semibold text-gray-900">${bike.daily_rate}</span>
+                                                <span className="font-semibold text-gray-900">₹{bike.daily_rate}</span>
                                                 <span className="text-xs text-gray-600">/day</span>
                                             </div>
                                         </div>
@@ -267,7 +266,7 @@ const BikeMap = ({ bikes }: BikeMapProps) => {
             </div>
 
             {/* Selected Bike Details */}
-            {selectedBike && (
+            {selectedBike && bikes.some(bike => bike.id === selectedBike.id) && (
                 <Card className="p-6 bg-rose-50 border-rose-200">
                     <div className="flex items-center justify-between mb-4">
                         <h3 className="text-lg font-semibold text-gray-900">Selected Bike</h3>
@@ -301,7 +300,7 @@ const BikeMap = ({ bikes }: BikeMapProps) => {
                                 </div>
                             </div>
                             <div className="pt-2">
-                                <span className="text-xl font-bold text-gray-900">${selectedBike.daily_rate}</span>
+                                <span className="text-xl font-bold text-gray-900">₹{selectedBike.daily_rate}</span>
                                 <span className="text-gray-600"> / day</span>
                             </div>
                             <Button asChild className="w-full bg-rose-500 hover:bg-rose-600 mt-4">

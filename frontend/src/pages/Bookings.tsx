@@ -1,3 +1,11 @@
+import BookingChat from '@/components/BookingChat';
+import RefundPanel from '@/components/RefundPanel';
+import DepositPanel from '@/components/DepositPanel';
+import { RentalTools } from '@/components/RentalTools';
+import { RentalBoundary } from '@/components/Boundary';
+import { apiRequest } from "@/lib/utils/apiRequest";
+import { toast } from "sonner";
+import RentalTracking, { RideHistory } from "@/components/RentalTracking";
 import { useState } from 'react';
 import { Calendar, Clock, MapPin, User, Filter, Loader, Eye, CheckCircle, X, AlertTriangle, Play, CreditCard } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -20,17 +28,28 @@ import { BookingStatus, Booking } from '@/lib/types/booking';
 import { format } from 'date-fns';
 
 const Bookings = () => {
-    const [activeTab, setActiveTab] = useState<'my-bookings' | 'bike-bookings'>('my-bookings');
-    const [statusFilter, setStatusFilter] = useState<BookingStatus | 'all'>('all');
+    const [activeTab, changeTab] = useState<'my-bookings' | 'bike-bookings'>('my-bookings');
+    const [statusFilter, changeStatus] = useState<BookingStatus | 'all'>('all');
+
+    const [page, setPage] = useState(1);
+    const filters = { page, status: statusFilter === 'all' ? undefined : statusFilter };
+    const setActiveTab = (tab: typeof activeTab) => {
+        changeTab(tab);
+        setPage(1);
+    };
+    const setStatusFilter = (status: typeof statusFilter) => {
+        changeStatus(status);
+        setPage(1);
+    };
 
     // Modal states
     const [showCancelModal, setShowCancelModal] = useState(false);
     const [showDetailsModal, setShowDetailsModal] = useState(false);
-    const [selectedBooking, setSelectedBooking] = useState<Booking | null>(null);
+    const [selection, setSelectedBooking] = useState<Booking | null>(null);
 
     // Fetch bookings based on active tab
-    const { data: myBookingsResponse, isLoading: myBookingsLoading } = useMyBookings();
-    const { data: bikeBookingsResponse, isLoading: bikeBookingsLoading } = useBikeBookings();
+    const rentalsQuery = useMyBookings(activeTab === 'my-bookings', activeTab === 'my-bookings' ? filters : {});
+    const ownerQuery = useBikeBookings(activeTab === 'bike-bookings', activeTab === 'bike-bookings' ? filters : {});
     const cancelBooking = useCancelBooking();
     const updateBookingStatus = useUpdateBookingStatus();
     const startRental = useStartRental();
@@ -38,15 +57,13 @@ const Bookings = () => {
     const checkExpiredBookings = useCheckExpiredBookings();
     const { payForBooking, isPaying } = useRazorpayPayment();
 
-    const myBookings = myBookingsResponse?.data?.results || [];
-    const bikeBookings = bikeBookingsResponse?.data?.results || [];
+    const viewingRentals = activeTab === 'my-bookings';
+    const currentQuery = viewingRentals ? rentalsQuery : ownerQuery;
+    const otherQuery = viewingRentals ? ownerQuery : rentalsQuery;
+    const currentBookings = currentQuery.data?.data?.results ?? [];
+    const { isLoading, isError } = currentQuery;
 
-    const currentBookings = activeTab === 'my-bookings' ? myBookings : bikeBookings;
-    const isLoading = activeTab === 'my-bookings' ? myBookingsLoading : bikeBookingsLoading;
-
-    // Filter bookings by status
-    const filteredBookings =
-        statusFilter === 'all' ? currentBookings : currentBookings.filter((booking) => booking.status === statusFilter);
+    const selectedBooking = currentBookings.find(item => item.id === selection?.id) ?? selection;
 
     const getStatusColor = (status: BookingStatus) => {
         switch (status) {
@@ -73,18 +90,77 @@ const Bookings = () => {
         return booking.status === 'requested' && activeTab === 'bike-bookings';
     };
 
-    const canStartRental = (booking: Booking) => {
-        return booking.status === 'approved';
+    const handoverButton = (booking: Booking) => {
+        if (activeTab !== 'my-bookings' || !['approved', 'active'].includes(booking.status)) return null;
+        if (booking.status === 'approved' && booking.deposit && booking.deposit.status !== 'held') return null;
+        const purpose = booking.status === 'approved' ? 'pickup' : 'return';
+        return <Button size="sm" variant="outline" onClick={async () => {
+            try {
+                const result = await apiRequest<{data: {code: string}}>(`/bookings/${booking.id}/handover-code/`, {method: 'POST'});
+                window.alert(`Your ${purpose} code is ${result.data.code}. Show it to the owner at handover. Valid for 10 minutes.`);
+            } catch (error) {
+                toast.error(error instanceof Error ? error.message : 'Could not generate a code.');
+            }
+        }}>Get {purpose} code</Button>;
+    };
+
+    const startControls = (booking: Booking) => {
+        if (booking.status !== 'approved') return null;
+        if (booking.deposit && booking.deposit.status !== 'held') return null;
+        const id = booking.id;
+        if (Date.now() >= Date.parse(booking.end_time)) return null;
+        if (Date.now() >= Date.parse(booking.start_time)) {
+            if (activeTab === 'my-bookings') return null;
+            return (
+                <Button size="sm" disabled={startRental.isPending}
+                    onClick={() => {
+                        const code = window.prompt('Enter the renter’s six-digit pickup code');
+                        if (code) startRental.mutate({ id, action: 'start', code: code.trim() });
+                    }}>
+                    <Play className="mr-1 h-4 w-4" /> Start Rental
+                </Button>
+            );
+        }
+        const renter = activeTab === 'my-bookings';
+        const requested = booking.early_start_requested;
+        const paid = booking.payment_status === 'completed';
+        const action = renter ? (requested ? 'withdraw' : 'request') : 'confirm';
+        const label = renter ? (requested ? 'Withdraw request' : 'Request early start') : 'Start rental early';
+        return (
+            <section className="w-full rounded-lg border border-blue-100 bg-blue-50 p-3 text-sm text-blue-950">
+                <strong>Early pickup</strong>
+                <p className="my-2">
+                    {!paid ? 'Payment is required for early pickup.'
+                        : requested ? (renter ? 'Waiting for the owner to start the rental.' : 'The renter has requested an early start.')
+                        : renter ? 'The owner can start your rental immediately once you request it.'
+                        : 'The renter can request an early start from My Rentals.'}
+                    {' '}The price and return deadline stay the same.
+                </p>
+                {((paid && (renter || requested)) || (renter && requested)) && (
+                    <Button size="sm" disabled={startRental.isPending} onClick={() => {
+                        if (action === 'confirm') {
+                            const code = window.prompt('Enter the renter’s pickup code to start early');
+                            if (code) startRental.mutate({ id, action, code: code.trim() });
+                            return;
+                        }
+                        startRental.mutate({ id, action });
+                    }}>
+                        {startRental.isPending ? 'Updating…' : label}
+                    </Button>
+                )}
+            </section>
+        );
     };
 
     const canCompleteRental = (booking: Booking) => {
-        return booking.status === 'active';
+        return activeTab === 'bike-bookings' && booking.status === 'active';
     };
 
     const handleCancelBooking = async () => {
         if (selectedBooking) {
             try {
-                await cancelBooking.mutateAsync(selectedBooking.id);
+                if (!selectedBooking.cancellation) return;
+                await cancelBooking.mutateAsync({ id: selectedBooking.id, percent: selectedBooking.cancellation.percent });
                 setShowCancelModal(false);
                 setSelectedBooking(null);
             } catch (error) {
@@ -104,17 +180,10 @@ const Bookings = () => {
         }
     };
 
-    const handleStartRental = async (bookingId: number) => {
-        try {
-            await startRental.mutateAsync(bookingId);
-        } catch (error) {
-            console.error('Failed to start rental:', error);
-        }
-    };
-
     const handleCompleteRental = async (bookingId: number) => {
         try {
-            await completeRental.mutateAsync(bookingId);
+            const code = window.prompt('Enter the renter’s six-digit return code');
+            if (code) await completeRental.mutateAsync({ id: bookingId, code: code.trim() });
         } catch (error) {
             console.error('Failed to complete rental:', error);
         }
@@ -224,23 +293,43 @@ const Bookings = () => {
                     </div>
                 )}
 
-                {/* Empty State */}
-                {!isLoading && filteredBookings.length === 0 && (
+                {isError && (
+                    <div role="alert" className="text-center py-12">
+                        <p className="mb-3">Couldn’t load bookings. {currentQuery.error.message}</p>
+                        <Button onClick={() => currentQuery.refetch()}>Try again</Button>
+                    </div>
+                )}
+
+                {!isLoading && !isError && currentBookings.length === 0 && (
                     <div className="text-center py-12">
                         <Calendar className="h-12 w-12 text-gray-400 mx-auto mb-4" />
-                        <h3 className="text-lg font-medium text-gray-900 mb-2">No bookings found</h3>
-                        <p className="text-gray-600">
-                            {activeTab === 'my-bookings'
-                                ? "You haven't made any bookings yet."
-                                : 'No one has booked your bikes yet.'}
-                        </p>
+                        <h3 className="text-lg font-medium text-gray-900 mb-2">
+                            {statusFilter !== 'all' ? 'No bookings match this filter'
+                                : viewingRentals ? 'No rentals on this account' : 'No bookings for your bikes'}
+                        </h3>
+                        {statusFilter !== 'all' ? (
+                            <Button variant="outline" onClick={() => setStatusFilter('all')}>Show all statuses</Button>
+                        ) : (
+                            <>
+                                <p className="text-gray-600 mb-4">
+                                    {viewingRentals
+                                        ? 'For a pickup code, sign in with the account that booked the bike.'
+                                        : 'This tab shows requests for bikes you own.'}
+                                </p>
+                                {(viewingRentals || otherQuery.data?.data?.results?.length > 0) && (
+                                    <Button onClick={() => setActiveTab(viewingRentals ? 'bike-bookings' : 'my-bookings')}>
+                                        {viewingRentals ? 'View My Bike Bookings' : 'View My Rentals'}
+                                    </Button>
+                                )}
+                            </>
+                        )}
                     </div>
                 )}
 
                 {/* Bookings List */}
-                {!isLoading && filteredBookings.length > 0 && (
+                {!isLoading && !isError && currentBookings.length > 0 && (
                     <div className="space-y-4">
-                        {filteredBookings.map((booking) => (
+                        {currentBookings.map((booking) => (
                             <Card key={booking.id} className="overflow-hidden">
                                 <CardHeader className="pb-4">
                                     <div className="flex items-start justify-between">
@@ -303,9 +392,9 @@ const Bookings = () => {
                                             <Clock className="h-4 w-4 mr-2" />
                                             <div>
                                                 <div className="font-semibold text-lg text-gray-900">
-                                                    ${parseFloat(booking.total_price).toFixed(2)}
+                                                    ₹{parseFloat(booking.total_price).toFixed(2)}
                                                 </div>
-                                                <div className="text-xs">Total Price</div>
+                                                <div className="text-xs">Base rental</div>
                                             </div>
                                         </div>
                                     </div>
@@ -324,6 +413,14 @@ const Bookings = () => {
                                         </div>
                                     )}
 
+                                    {booking.cancellation && booking.status === 'cancelled' && <RefundPanel booking={booking} />}
+                                    {booking.deposit && <DepositPanel booking={booking} renter={viewingRentals} />}
+                                    <RentalTools booking={booking} renter={viewingRentals} />
+                                    <RentalBoundary booking={booking} renter={viewingRentals} />
+                                    {booking.status === "active" && (
+                                        <RentalTracking key={activeTab} booking={booking} renter={activeTab === "my-bookings"} />
+                                    )}
+                                    {viewingRentals && booking.status === 'completed' && <RideHistory id={booking.id} />}
                                     {/* Actions */}
                                     <div className="flex flex-wrap gap-2">
                                         {activeTab === 'my-bookings' &&
@@ -357,18 +454,9 @@ const Bookings = () => {
                                             </Button>
                                         )}
 
-                                        {canStartRental(booking) && (
-                                            <Button
-                                                variant="outline"
-                                                size="sm"
-                                                onClick={() => handleStartRental(booking.id)}
-                                                disabled={startRental.isPending}
-                                                className="text-blue-600 border-blue-200 hover:bg-blue-50"
-                                            >
-                                                <Play className="h-4 w-4 mr-1" />
-                                                {startRental.isPending ? 'Starting...' : 'Start Rental'}
-                                            </Button>
-                                        )}
+                                        <BookingChat booking={booking} renter={viewingRentals} />
+                                        {handoverButton(booking)}
+                                        {startControls(booking)}
 
                                         {canCompleteRental(booking) && (
                                             <Button
@@ -406,6 +494,14 @@ const Bookings = () => {
                     </div>
                 )}
 
+                {(page > 1 || currentQuery.data?.data?.next) && (
+                    <nav aria-label="Booking pages" className="flex justify-center items-center gap-4 mt-6">
+                        <Button variant="outline" disabled={page === 1} onClick={() => setPage(page - 1)}>Previous</Button>
+                        <span>Page {page}</span>
+                        <Button variant="outline" disabled={!currentQuery.data?.data?.next} onClick={() => setPage(page + 1)}>Next</Button>
+                    </nav>
+                )}
+
                 {/* Cancel Confirmation Modal */}
                 <Dialog open={showCancelModal} onOpenChange={setShowCancelModal}>
                     <DialogContent className="sm:max-w-md">
@@ -419,6 +515,7 @@ const Bookings = () => {
                             <p className="text-gray-600 mb-4">
                                 Are you sure you want to cancel this booking? This action cannot be undone.
                             </p>
+                            {selectedBooking?.cancellation && <RefundPanel booking={selectedBooking} />}
                             {selectedBooking && (
                                 <div className="bg-gray-50 p-3 rounded-lg">
                                     <p className="font-medium">{selectedBooking.bike.title}</p>
@@ -427,7 +524,7 @@ const Bookings = () => {
                                         {formatDateTime(selectedBooking.end_time)}
                                     </p>
                                     <p className="text-sm text-gray-600">
-                                        Total: ${parseFloat(selectedBooking.total_price).toFixed(2)}
+                                        Rental price ₹{parseFloat(selectedBooking.total_price).toFixed(2)}
                                     </p>
                                 </div>
                             )}
@@ -443,7 +540,7 @@ const Bookings = () => {
                             <Button
                                 variant="destructive"
                                 onClick={handleCancelBooking}
-                                disabled={cancelBooking.isPending}
+                                disabled={cancelBooking.isPending || selectedBooking?.cancellation?.status !== 'preview'}
                             >
                                 {cancelBooking.isPending ? (
                                     <>
@@ -491,9 +588,9 @@ const Bookings = () => {
                                                     {selectedBooking.bike.description}
                                                 </p>
                                                 <div className="flex gap-4 mt-2 text-sm text-gray-600">
-                                                    <span>Daily Rate: ${selectedBooking.bike.daily_rate}</span>
+                                                    <span>Daily Rate: ₹{selectedBooking.bike.daily_rate}</span>
                                                     {selectedBooking.bike.hourly_rate && (
-                                                        <span>Hourly Rate: ${selectedBooking.bike.hourly_rate}</span>
+                                                        <span>Hourly Rate: ₹{selectedBooking.bike.hourly_rate}</span>
                                                     )}
                                                 </div>
                                             </div>
@@ -527,9 +624,9 @@ const Bookings = () => {
                                             <p className="font-semibold">{formatDateTime(selectedBooking.end_time)}</p>
                                         </div>
                                         <div className="bg-gray-50 p-3 rounded-lg">
-                                            <p className="text-sm font-medium text-gray-700">Total Price</p>
+                                            <p className="text-sm font-medium text-gray-700">Base rental</p>
                                             <p className="font-semibold text-lg">
-                                                ${parseFloat(selectedBooking.total_price).toFixed(2)}
+                                                ₹{parseFloat(selectedBooking.total_price).toFixed(2)}
                                             </p>
                                         </div>
                                         <div className="bg-gray-50 p-3 rounded-lg">
@@ -584,19 +681,8 @@ const Bookings = () => {
                                             </Button>
                                         )}
 
-                                        {canStartRental(selectedBooking) && (
-                                            <Button
-                                                onClick={() => {
-                                                    handleStartRental(selectedBooking.id);
-                                                    setShowDetailsModal(false);
-                                                }}
-                                                disabled={startRental.isPending}
-                                                className="bg-blue-600 hover:bg-blue-700"
-                                            >
-                                                <Play className="h-4 w-4 mr-2" />
-                                                Start Rental
-                                            </Button>
-                                        )}
+                                        {handoverButton(selectedBooking)}
+                                        {startControls(selectedBooking)}
 
                                         {canCompleteRental(selectedBooking) && (
                                             <Button

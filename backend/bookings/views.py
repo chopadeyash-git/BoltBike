@@ -1,3 +1,7 @@
+from payments.cancellations import start_cancellation, reconcile
+from .billing import finish, rate
+from django.db import transaction
+from payments.models import Payment, PaymentStatus
 from django.shortcuts import render
 from rest_framework import generics, status, filters
 from rest_framework.decorators import api_view, permission_classes
@@ -13,6 +17,7 @@ from .serializers import (
     BookingCreateSerializer,
     BookingStatusUpdateSerializer,
 )
+from utils.email import send_booking_created_emails, send_booking_status_email
 from utils.response import api_response
 
 logger = get_logger("bookings")
@@ -129,6 +134,7 @@ class BookingCreateAPIView(generics.CreateAPIView):
             serializer = self.get_serializer(data=request.data)
             if serializer.is_valid():
                 booking = serializer.save()
+                send_booking_created_emails(booking)
                 log_user_action(logger, request, "create_booking", resource_id=str(booking.id),
                               bike_id=str(booking.bike.id), start_time=str(booking.start_time),
                               end_time=str(booking.end_time))
@@ -197,7 +203,7 @@ class BookingStatusUpdateAPIView(generics.UpdateAPIView):
     permission_classes = [IsAuthenticated]
 
     def get_queryset(self):
-        return Booking.objects.select_related("bike", "renter").all()
+        return Booking.objects.select_related("bike", "renter").select_for_update(of=("self", "bike"))
 
     def get_object(self):
         """Ensure user has permission to update booking status."""
@@ -212,12 +218,20 @@ class BookingStatusUpdateAPIView(generics.UpdateAPIView):
         return booking
 
     def update(self, request, *args, **kwargs):
-        """Override update method to use custom response format."""
+        if request.data.get("status") == BookingStatus.CANCELLED:
+            return cancel_response(kwargs["pk"], request)
+        return self.update_locked(request)
+
+    @transaction.atomic
+    def update_locked(self, request):
         booking = self.get_object()
+        if request.data.get("status") == BookingStatus.APPROVED and has_overlap(booking, booking.start_time):
+            return api_response(success=False, message="Bike already booked during this period.", data=None, status_code=409)
         serializer = self.get_serializer(booking, data=request.data, partial=True)
         
         if serializer.is_valid():
             updated_booking = serializer.save()
+            send_booking_status_email(updated_booking, request.user)
             # Return full booking data using BookingSerializer
             response_serializer = BookingSerializer(updated_booking, context={"request": request})
             return api_response(
@@ -250,7 +264,7 @@ class MyBookingsAPIView(generics.ListAPIView):
 
     def get_queryset(self):
         """Get bookings where current user is the renter."""
-        return Booking.objects.select_related("bike", "renter").filter(
+        return Booking.objects.select_related("bike", "renter", "deposit", "payment", "cancellation").prefetch_related("charges").filter(
             renter=self.request.user
         )
 
@@ -301,7 +315,7 @@ class BikeBookingsAPIView(generics.ListAPIView):
 
     def get_queryset(self):
         """Get bookings for bikes owned by current user."""
-        return Booking.objects.select_related("bike", "renter").filter(
+        return Booking.objects.select_related("bike", "renter", "deposit", "payment", "cancellation").prefetch_related("charges").filter(
             bike__owner=self.request.user
         )
 
@@ -337,74 +351,88 @@ class BikeBookingsAPIView(generics.ListAPIView):
         )
 
 
+def cancel_response(pk, request):
+    from django.shortcuts import get_object_or_404
+    with transaction.atomic():
+        booking = get_object_or_404(Booking.objects.select_for_update(), pk=pk)
+        failure = start_cancellation(booking, request.user, request.data.get("expected_percent"))
+        if failure is not None:
+            return failure
+    booking.refresh_from_db()
+    return api_response(True, "Booking cancelled.", BookingSerializer(booking, context={"request": request}).data)
+
+
 @api_view(["POST"])
 @permission_classes([IsAuthenticated])
 def cancel_booking_api_view(request, pk):
-    """Cancel a booking."""
-    log_api_request(logger, request, "cancel_booking", booking_id=pk)
-    
-    try:
-        booking = Booking.objects.select_related("bike", "renter").get(pk=pk)
-    except Booking.DoesNotExist:
-        log_user_action(logger, request, "booking_not_found", resource_id=pk)
-        return api_response(
-            success=False,
-            message="Booking not found",
-            data=None,
-            status_code=status.HTTP_404_NOT_FOUND,
-        )
-
-    # Check permissions
-    user = request.user
-    if booking.renter != user and booking.bike.owner != user:
-        log_user_action(logger, request, "unauthorized_booking_cancel", 
-                       resource_id=pk, booking_renter_id=str(booking.renter.id),
-                       booking_owner_id=str(booking.bike.owner.id))
-        return api_response(
-            success=False,
-            message="You don't have permission to cancel this booking",
-            data=None,
-            status_code=status.HTTP_403_FORBIDDEN,
-        )
-
-    # Check if booking can be cancelled
-    if booking.status in [BookingStatus.COMPLETED, BookingStatus.CANCELLED]:
-        log_user_action(logger, request, "invalid_booking_cancel", 
-                       resource_id=pk, current_status=booking.status)
-        return api_response(
-            success=False,
-            message=f"Cannot cancel booking with status: {booking.status}",
-            data=None,
-            status_code=status.HTTP_400_BAD_REQUEST,
-        )
-
-    # Cancel the booking
-    old_status = booking.status
-    booking.status = BookingStatus.CANCELLED
-    booking.save()
-    
-    log_user_action(logger, request, "cancel_booking", resource_id=str(booking.id),
-                   old_status=old_status, new_status=booking.status)
-
-    # Return updated booking data
-    serializer = BookingSerializer(booking, context={"request": request})
-    response = api_response(
-        success=True,
-        message="Booking cancelled successfully",
-        data=serializer.data,
-        status_code=status.HTTP_200_OK,
-    )
-    log_api_response(logger, request, "cancel_booking", status.HTTP_200_OK, 
-                    booking_id=str(booking.id), old_status=old_status, new_status=booking.status)
-    return response
+    return cancel_response(pk, request)
 
 
 @api_view(["POST"])
 @permission_classes([IsAuthenticated])
+def check_refund(request, pk):
+    from django.shortcuts import get_object_or_404
+    booking = get_object_or_404(Booking, pk=pk, cancellation__isnull=False)
+    if request.user.pk not in (booking.renter_id, booking.bike.owner_id):
+        return api_response(False, "Access denied.", status_code=403)
+    reconcile(pk)
+    return api_response(True, "Refund status checked.")
+
+
+def handover_digest(booking, code):
+    from django.utils.crypto import salted_hmac
+    return salted_hmac("booking-handover", f"{booking.pk}:{booking.status}:{code}", algorithm="sha256").hexdigest()
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+@transaction.atomic
+def issue_handover_code(request, pk):
+    from datetime import timedelta
+    from secrets import randbelow
+    from django.shortcuts import get_object_or_404
+    booking = get_object_or_404(Booking.objects.select_for_update(), pk=pk, renter=request.user)
+    if booking.status not in (BookingStatus.APPROVED, BookingStatus.ACTIVE):
+        return api_response(False, "Codes are available for approved and active rentals.", status_code=409)
+    code = f"{randbelow(1000000):06d}"
+    booking.handover_digest = handover_digest(booking, code)
+    booking.handover_expires = timezone.now() + timedelta(minutes=10)
+    booking.handover_attempts = 0
+    booking.save(update_fields=["handover_digest", "handover_expires", "handover_attempts"])
+    response = api_response(True, data={"code": code})
+    response["Cache-Control"] = "no-store"
+    return response
+
+
+def verify_handover(request, booking):
+    from secrets import compare_digest
+    if request.user.pk != booking.bike.owner_id:
+        return api_response(False, "Only the bike owner can verify a handover.", status_code=403)
+    if not booking.handover_digest or booking.handover_expires <= timezone.now() or booking.handover_attempts >= 5:
+        return api_response(False, "Ask the renter to generate a fresh code.", status_code=400)
+    if not compare_digest(booking.handover_digest, handover_digest(booking, request.data.get("code", ""))):
+        booking.handover_attempts += 1
+        booking.save(update_fields=["handover_attempts"])
+        return api_response(False, "Incorrect handover code.", status_code=400)
+    booking.handover_digest = ""
+    booking.handover_expires = None
+
+
+def has_overlap(booking, start):
+    return Booking.objects.filter(
+        bike_id=booking.bike_id,
+        status__in=[BookingStatus.ACTIVE, BookingStatus.APPROVED],
+        start_time__lt=booking.end_time, end_time__gt=start,
+    ).exclude(pk=booking.pk).exists()
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+@transaction.atomic
 def start_rental_api_view(request, pk):
     """Start a rental (approved -> active)."""
     try:
-        booking = Booking.objects.select_related("bike", "renter").get(pk=pk)
+        booking = Booking.objects.select_related("bike", "renter").select_for_update(of=("self", "bike")).get(pk=pk)
     except Booking.DoesNotExist:
         return api_response(
             success=False,
@@ -432,17 +460,55 @@ def start_rental_api_view(request, pk):
             status_code=status.HTTP_400_BAD_REQUEST,
         )
 
-    # Check if start time has arrived (optional - remove if you want manual control)
-    current_time = timezone.now()
-    if current_time < booking.start_time:
-        return api_response(
-            success=False,
-            message="Cannot start rental before the scheduled start time",
-            data=None,
-            status_code=status.HTTP_400_BAD_REQUEST,
-        )
+    def reject(message, code=400):
+        return api_response(success=False, message=message, data=None, status_code=code)
 
-    # Start the rental
+    now = timezone.now()
+    action = request.data.get("action", "start")
+    if now >= booking.end_time:
+        return reject("The rental period has ended.")
+    if now < booking.start_time:
+        if action == "start":
+            return reject("Request an early start before the scheduled time.")
+        if action in ("request", "withdraw"):
+            if user != booking.renter:
+                return reject("Only the renter can change this request.", 403)
+        elif action != "confirm" or user != booking.bike.owner or user == booking.renter:
+            return reject("Only the bike owner can confirm an early start.", 403)
+
+        if action != "withdraw":
+            if not Payment.objects.select_for_update().filter(
+                booking=booking, status=PaymentStatus.COMPLETED
+            ).exists():
+                return reject("Payment must be completed first.")
+            if booking.bike.status != "available" or booking.bike.approval_status != "approved":
+                return reject("This bike is unavailable.", 409)
+            if has_overlap(booking, now):
+                return reject("Another rental overlaps this early start.", 409)
+
+        if action in ("request", "withdraw"):
+            booking.early_start_requested = action == "request"
+            booking.save(update_fields=["early_start_requested", "updated_at"])
+            return api_response(
+                success=True, message="Early start requested." if action == "request" else "Request withdrawn.",
+                data=BookingSerializer(booking, context={"request": request}).data,
+            )
+        if not booking.early_start_requested:
+            return reject("The renter must request an early start first.", 409)
+        booking.original_start_time = booking.start_time
+        booking.start_time = now
+    elif action != "start":
+        return reject("The scheduled time has arrived. Refresh and start normally.")
+    booking.early_start_requested = False
+
+    deposit = getattr(booking, "deposit", None)
+    if deposit and deposit.status != "held":
+        return reject("Collect the security deposit before pickup.", 409)
+    failure = verify_handover(request, booking)
+    if failure is not None:
+        return failure
+
+    booking.extra_rate = rate(booking)
     booking.status = BookingStatus.ACTIVE
     booking.save()
 
@@ -458,10 +524,11 @@ def start_rental_api_view(request, pk):
 
 @api_view(["POST"])
 @permission_classes([IsAuthenticated])
+@transaction.atomic
 def complete_rental_api_view(request, pk):
     """Complete a rental (active -> completed)."""
     try:
-        booking = Booking.objects.select_related("bike", "renter").get(pk=pk)
+        booking = Booking.objects.select_for_update(of=("self",)).select_related("bike", "renter").get(pk=pk)
     except Booking.DoesNotExist:
         return api_response(
             success=False,
@@ -489,7 +556,10 @@ def complete_rental_api_view(request, pk):
             status_code=status.HTTP_400_BAD_REQUEST,
         )
 
-    # Complete the rental
+    failure = verify_handover(request, booking)
+    if failure is not None:
+        return failure
+    finish(booking)
     booking.status = BookingStatus.COMPLETED
     booking.save()
 
@@ -506,39 +576,4 @@ def complete_rental_api_view(request, pk):
 @api_view(["GET"])
 @permission_classes([IsAuthenticated])
 def check_expired_bookings_api_view(request):
-    """Check and automatically update expired bookings."""
-    current_time = timezone.now()
-    
-    # Auto-start approved bookings that should be active
-    approved_bookings = Booking.objects.filter(
-        status=BookingStatus.APPROVED,
-        start_time__lte=current_time
-    )
-    
-    started_count = 0
-    for booking in approved_bookings:
-        booking.status = BookingStatus.ACTIVE
-        booking.save()
-        started_count += 1
-    
-    # Auto-complete active bookings that have ended
-    active_bookings = Booking.objects.filter(
-        status=BookingStatus.ACTIVE,
-        end_time__lte=current_time
-    )
-    
-    completed_count = 0
-    for booking in active_bookings:
-        booking.status = BookingStatus.COMPLETED
-        booking.save()
-        completed_count += 1
-    
-    return api_response(
-        success=True,
-        message=f"Updated {started_count} bookings to active and {completed_count} bookings to completed",
-        data={
-            "started_count": started_count,
-            "completed_count": completed_count
-        },
-        status_code=status.HTTP_200_OK,
-    )
+    return api_response(True, "Bookings refreshed.", {"started_count": 0, "completed_count": 0})

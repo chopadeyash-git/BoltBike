@@ -77,8 +77,8 @@ const TermsOfService = () => {
                         </p>
                         <ul className="list-disc pl-6 space-y-2 text-gray-700">
                             <li>Rental fees are due at the time of booking</li>
-                            <li>Cancellation policies vary by host</li>
-                            <li>Service fees are non-refundable</li>
+                            <li>Approved rentals booked under the current policy receive a full rental refund for renter cancellations at least 24 hours before pickup and 50% for later cancellations before handover.</li>
+                            <li>Pending requests, owner cancellations and refundable deposits receive a full refund.</li>
                             <li>Damage fees may apply for bike damage</li>
                         </ul>
                     </section>

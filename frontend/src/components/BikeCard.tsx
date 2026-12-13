@@ -109,6 +109,7 @@ const BikeCard = ({ bike }: BikeCardProps) => {
                             <p className="text-xs font-medium text-slate-500 flex items-center truncate">
                                 <MapPin className="h-3.5 w-3.5 mr-1 shrink-0 text-rose-500" aria-hidden="true" />
                                 <span className="truncate">{location}</span>
+                                {bike.distance_km != null && <strong className="shrink-0 text-teal-700">{bike.approximate_pickup ? '≈' : ''}{bike.distance_km.toFixed(2)} km</strong>}
                             </p>
                             {reviews > 0 && (
                                 <div className="flex items-center space-x-1 shrink-0">
@@ -130,7 +131,7 @@ const BikeCard = ({ bike }: BikeCardProps) => {
 
                         <div className="flex items-center justify-between pt-2 border-t border-slate-100">
                             <div>
-                                <span className="text-base font-bold text-slate-900">${daily_rate}</span>
+                                <span className="text-base font-bold text-slate-900">₹{daily_rate}</span>
                                 <span className="text-xs text-slate-500"> / day</span>
                             </div>
                             {available && !isOwnBike && (
@@ -156,6 +157,7 @@ const BikeCard = ({ bike }: BikeCardProps) => {
             {/* Booking Process Modal */}
             {showBookingProcess && (
                 <BookingProcess
+                    deposit={Number(bike.security_deposit ?? 0)}
                     bikeId={id}
                     bikeTitle={title}
                     hourlyRate={hourly_rate}

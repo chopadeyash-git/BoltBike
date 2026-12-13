@@ -169,15 +169,15 @@ class TestBikeSerializers:
 
     def test_bike_image_serializer_missing_image(self, bike_image_data):
         """Test BikeImageSerializer with missing image."""
-        # BikeImageSerializer is designed for existing instances, not creation
-        # This test verifies the current behavior
-        pytest.skip("BikeImageSerializer doesn't support creation, only serialization")
+        serializer = BikeImageSerializer(data={}, partial=False)
+        assert not serializer.is_valid()
+        assert "image" in serializer.errors
 
     def test_bike_image_serializer_invalid_order(self, bike_image_data):
         """Test BikeImageSerializer with invalid order."""
-        # BikeImageSerializer is designed for existing instances, not creation
-        # This test verifies the current behavior
-        pytest.skip("BikeImageSerializer doesn't support creation, only serialization")
+        serializer = BikeImageSerializer(data={"order": -1}, partial=True)
+        assert not serializer.is_valid()
+        assert "order" in serializer.errors
 
 
 @pytest.mark.serializers

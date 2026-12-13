@@ -39,9 +39,13 @@ class Bike(BaseModel):
     title = models.CharField(max_length=100)
     description = models.TextField()
     location = models.CharField(max_length=255)
+    pickup_lat = models.FloatField(null=True, blank=True, db_index=True)
+    pickup_lng = models.FloatField(null=True, blank=True, db_index=True)
+    approximate_pickup = models.BooleanField(default=False)
     hourly_rate = models.DecimalField(
         max_digits=10, decimal_places=2, null=True, blank=True
     )
+    security_deposit = models.DecimalField(max_digits=10, decimal_places=2, default=0)
     daily_rate = models.DecimalField(max_digits=10, decimal_places=2)
     bike_type = models.CharField(
         max_length=20, choices=BikeType.choices, default=BikeType.CITY

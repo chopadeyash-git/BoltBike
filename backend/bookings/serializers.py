@@ -1,3 +1,4 @@
+from django.db import transaction
 from rest_framework import serializers
 from django.utils import timezone
 from datetime import timedelta
@@ -13,6 +14,46 @@ class BookingSerializer(serializers.ModelSerializer):
     renter = UserSerializer(read_only=True)
     bike = BikeSerializer(read_only=True)
     payment_status = serializers.SerializerMethodField()
+    cancellation = serializers.SerializerMethodField()
+    billing = serializers.SerializerMethodField()
+
+    def get_cancellation(self, obj):
+        from payments.cancellations import quote
+        request = self.context.get("request")
+        if not request or request.user.pk not in (obj.renter_id, obj.bike.owner_id):
+            return None
+        if obj.status in ("requested", "approved"):
+            terms = quote(obj, request.user, timezone.now())
+            return {**terms, "amount": str(terms["amount"]), "fee": str(terms["fee"]), "status": "preview"}
+        row = getattr(obj, "cancellation", None)
+        if row:
+            return {"percent": row.percent, "amount": str(row.amount), "fee": str(row.fee),
+                    "status": row.status, "history": row.history, "refund_id": row.refund_id}
+        return None
+
+    deposit = serializers.SerializerMethodField()
+
+    def get_deposit(self, obj):
+        deposit = getattr(obj, "deposit", None)
+        if not deposit:
+            return None
+        user = self.context["request"].user
+        if user.pk not in (obj.renter_id, obj.bike.owner_id):
+            return None
+        return {"amount": str(deposit.amount), "status": deposit.status,
+                "deduction": str(deposit.deduction), "reason": deposit.reason,
+                "revision": deposit.revision, "refund_id": deposit.refund_id}
+
+    def get_billing(self, obj):
+        from .billing import rate
+        charges = list(obj.charges.all())
+        return {
+            "rate": str(rate(obj)), "overtime": str(obj.overtime), "returned": obj.returned_at,
+            "extensions": str(sum(c.amount for c in charges if c.hours and c.status == "paid")),
+            "settled": any(not c.hours and c.status == "paid" for c in charges),
+            "pending": [c.order for c in charges if c.status == "pending"],
+            "review": any(c.status == "review" for c in charges),
+        }
 
     class Meta:
         model = Booking
@@ -21,6 +62,12 @@ class BookingSerializer(serializers.ModelSerializer):
             "renter",
             "bike",
             "start_time",
+            "billing",
+            "cancellation",
+            "deposit",
+            "radius_km",
+            "original_start_time",
+            "early_start_requested",
             "end_time",
             "status",
             "total_price",
@@ -28,7 +75,7 @@ class BookingSerializer(serializers.ModelSerializer):
             "created_at",
             "updated_at",
         )
-        read_only_fields = ("id", "created_at", "updated_at", "total_price", "payment_status")
+        read_only_fields = ("radius_km", "original_start_time", "early_start_requested", "id", "created_at", "updated_at", "total_price", "payment_status")
 
     def get_payment_status(self, obj):
         try:
@@ -47,12 +94,14 @@ class BookingSerializer(serializers.ModelSerializer):
 class BookingCreateSerializer(serializers.ModelSerializer):
     """Serializer for creating new bookings."""
 
+    expected_deposit = serializers.DecimalField(max_digits=10, decimal_places=2, default=Decimal("0"), write_only=True)
     bike_id = serializers.IntegerField(write_only=True)
 
     class Meta:
         model = Booking
         fields = (
             "bike_id",
+            "expected_deposit",
             "start_time",
             "end_time",
         )
@@ -112,13 +161,17 @@ class BookingCreateSerializer(serializers.ModelSerializer):
         
         return value
 
+    @transaction.atomic
     def create(self, validated_data):
         """Create a new booking with calculated total price."""
         from bikes.models import Bike
         
         bike_id = validated_data.pop("bike_id")
-        bike = Bike.objects.get(id=bike_id)
+        bike = Bike.objects.select_for_update().get(id=bike_id)
         
+        if validated_data.pop("expected_deposit") != bike.security_deposit:
+            raise serializers.ValidationError({"detail": "Deposit changed. Refresh the listing before booking."})
+
         # Calculate total price based on duration
         duration = validated_data["end_time"] - validated_data["start_time"]
         hours = duration.total_seconds() / 3600
@@ -144,6 +197,9 @@ class BookingCreateSerializer(serializers.ModelSerializer):
             **validated_data
         )
         
+        if bike.security_deposit:
+            from payments.models import SecurityDeposit
+            SecurityDeposit.objects.create(booking=booking, amount=bike.security_deposit)
         return booking
 
 
@@ -158,11 +214,16 @@ class BookingStatusUpdateSerializer(serializers.ModelSerializer):
         """Validate status transitions."""
         current_status = self.instance.status if self.instance else None
         
+        if value in (BookingStatus.ACTIVE, BookingStatus.COMPLETED):
+            raise serializers.ValidationError("Verify the handover code to update this rental.")
+        if value == BookingStatus.APPROVED and self.context["request"].user != self.instance.bike.owner:
+            raise serializers.ValidationError("Only the bike owner can approve a booking.")
+
         # Define allowed status transitions
         allowed_transitions = {
             BookingStatus.REQUESTED: [BookingStatus.APPROVED, BookingStatus.CANCELLED],
             BookingStatus.APPROVED: [BookingStatus.ACTIVE, BookingStatus.CANCELLED],
-            BookingStatus.ACTIVE: [BookingStatus.COMPLETED, BookingStatus.CANCELLED],
+            BookingStatus.ACTIVE: [],
             BookingStatus.COMPLETED: [],  # No transitions allowed from completed
             BookingStatus.CANCELLED: [],  # No transitions allowed from cancelled
         }

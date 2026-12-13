@@ -1,3 +1,6 @@
+export type Coordinates = { lat: number; lng: number };
+export type SearchArea = Coordinates & { radius: number };
+
 export interface User {
     id: number;
     username: string;
@@ -20,6 +23,8 @@ export interface BikeImage {
 export type BikeApprovalStatus = 'pending' | 'approved' | 'rejected';
 
 export interface Bike {
+    distance_km?: number;
+    approximate_pickup?: boolean;
     id: number;
     owner: User;
     title: string;
@@ -27,6 +32,9 @@ export interface Bike {
     location: string;
     hourly_rate?: number;
     daily_rate: number;
+    security_deposit?: number;
+    pickup_lat?: number | null;
+    pickup_lng?: number | null;
     bike_type: BikeType;
     battery_range: number;
     max_speed: number;
@@ -53,6 +61,9 @@ export interface CreateBikeData {
     location: string;
     hourly_rate?: number;
     daily_rate: number;
+    security_deposit?: number;
+    pickup_lat?: number | null;
+    pickup_lng?: number | null;
     bike_type: BikeType;
     battery_range: number;
     max_speed: number;
@@ -62,6 +73,7 @@ export interface CreateBikeData {
 }
 
 export interface UpdateBikeData extends Partial<CreateBikeData> {
+    clear_pickup?: boolean;
     status?: BikeStatus;
     delete_image_ids?: number[];
     primary_image_id?: number;

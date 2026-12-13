@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { Mail, Lock, Eye, EyeOff } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -10,6 +10,7 @@ import { RoleSelector } from '@/components/RoleSelector';
 import { UserRole } from '@/lib/types/auth';
 import { toast } from 'sonner';
 const Login = () => {
+    const location = useLocation();
     const [showPassword, setShowPassword] = useState(false);
     const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');
@@ -150,7 +151,7 @@ const Login = () => {
 
                 <p className="text-center text-sm text-gray-600">
                     Don't have an account?{' '}
-                    <Link to="/signup" className="font-medium text-rose-600 hover:text-rose-500">
+                    <Link state={location.state} to="/signup" className="font-medium text-rose-600 hover:text-rose-500">
                         Sign up
                     </Link>
                 </p>

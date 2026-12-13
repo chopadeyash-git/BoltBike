@@ -1,3 +1,5 @@
+import { PickupPin } from '@/components/LocationControls';
+import type { Coordinates } from '@/lib/types/bike';
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
@@ -24,6 +26,7 @@ const EditBike = () => {
     const updateBikeMutation = useUpdateBike();
 
     // Form state
+    const [pin, setPin] = useState<Coordinates | null>();
     const [formData, setFormData] = useState<UpdateBikeData>({
         title: '',
         description: '',
@@ -55,6 +58,7 @@ const EditBike = () => {
                 location: bike.location,
                 hourly_rate: bike.hourly_rate,
                 daily_rate: bike.daily_rate,
+                security_deposit: Number(bike.security_deposit ?? 0),
                 bike_type: bike.bike_type,
                 battery_range: bike.battery_range,
                 max_speed: bike.max_speed,
@@ -65,7 +69,7 @@ const EditBike = () => {
         }
     }, [bike]);
 
-    const handleInputChange = (field: keyof UpdateBikeData, value: any) => {
+    const handleInputChange = (field: keyof UpdateBikeData, value: string | number) => {
         setFormData((prev) => ({
             ...prev,
             [field]: value,
@@ -126,6 +130,8 @@ const EditBike = () => {
         try {
             const updateData: UpdateBikeData = {
                 ...formData,
+                ...(pin === null ? { clear_pickup: true } : pin && { pickup_lat: pin.lat, pickup_lng: pin.lng }),
+                security_deposit: Number(formData.security_deposit || 0),
                 hourly_rate: formData.hourly_rate || undefined,
             };
 
@@ -233,6 +239,9 @@ const EditBike = () => {
                                 </div>
                             </div>
 
+                            <PickupPin value={pin === undefined && bike.pickup_lat != null && bike.pickup_lng != null
+                                ? { lat: bike.pickup_lat, lng: bike.pickup_lng } : pin ?? undefined}
+                                onChange={value => setPin(value ?? null)} />
                             <div>
                                 <Label htmlFor="description">Description *</Label>
                                 <Textarea
@@ -294,7 +303,7 @@ const EditBike = () => {
                         <CardContent className="space-y-4">
                             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                                 <div>
-                                    <Label htmlFor="hourly_rate">Hourly Rate ($)</Label>
+                                    <Label htmlFor="hourly_rate">Hourly Rate (₹)</Label>
                                     <Input
                                         id="hourly_rate"
                                         type="number"
@@ -311,7 +320,13 @@ const EditBike = () => {
                                     />
                                 </div>
                                 <div>
-                                    <Label htmlFor="daily_rate">Daily Rate ($) *</Label>
+                                    <Label htmlFor="security_deposit">Refundable deposit (₹) · New bookings</Label>
+                                    <Input id="security_deposit" type="number" min="0" step="0.01"
+                                        value={formData.security_deposit ?? ''}
+                                        onChange={e => handleInputChange('security_deposit', e.target.value)} />
+                                </div>
+                                <div>
+                                    <Label htmlFor="daily_rate">Daily Rate (₹) *</Label>
                                     <Input
                                         id="daily_rate"
                                         type="number"

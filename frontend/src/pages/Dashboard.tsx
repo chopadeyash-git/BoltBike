@@ -1,3 +1,4 @@
+import ChangePassword from '@/components/ChangePassword';
 import { useState, useEffect } from 'react';
 import { Calendar, Bike, Heart, User, Settings, Plus, MapPin, Star, DollarSign, TrendingUp, Clock } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -604,6 +605,7 @@ const Dashboard = () => {
                                         </Button>
                                     </div>
                                 </Card>
+                                <ChangePassword />
                             </div>
                         )}
                     </div>

@@ -1,3 +1,4 @@
+import { BoundaryHistory } from '@/components/Boundary';
 import { useState } from 'react';
 import { Shield, Users, Bike as BikeIcon, Calendar, Wrench, Lock, Eye, Loader } from 'lucide-react';
 import { Link } from 'react-router-dom';
@@ -130,6 +131,7 @@ const AdminDashboard = () => {
                 </div>
 
                 {/* Tabs */}
+                <BoundaryHistory />
                 <Tabs defaultValue="vehicles" className="space-y-6">
                     <TabsList className="bg-white border border-slate-200 p-1">
                         <TabsTrigger value="vehicles">Vehicles Overview</TabsTrigger>

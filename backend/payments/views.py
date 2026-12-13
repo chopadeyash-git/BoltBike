@@ -1,14 +1,14 @@
+from django.db import transaction
 from decimal import Decimal
 import razorpay
 from django.conf import settings
-from django.core.mail import send_mail
 from django.db.models import Q
-from django.utils.html import strip_tags
 from rest_framework import status
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.views import APIView
 
 from bookings.models import Booking, BookingStatus
+from utils.email import send_payment_confirmation_email
 from utils.logging import get_logger, log_api_error, log_api_request, log_api_response, log_user_action
 from utils.response import api_response
 from .models import Payment, PaymentStatus
@@ -19,49 +19,6 @@ from .serializers import (
 )
 
 logger = get_logger("payments")
-
-
-def _send_payment_confirmation_email(payment):
-    """Send booking payment confirmation receipt to the renter's email address."""
-    booking = payment.booking
-    renter = booking.renter
-    if not renter.email:
-        return
-
-    subject = f"Payment Confirmed - Booking #{booking.id} ({booking.bike.title})"
-    html_message = f"""
-    <html>
-    <body style="font-family: Arial, sans-serif; color: #1f2937; line-height: 1.6;">
-        <h2 style="color: #e11d48;">eBikeRent Payment Confirmation</h2>
-        <p>Hello {renter.get_full_name() or renter.email},</p>
-        <p>Your payment has been verified and confirmed. Here are your booking &amp; receipt details:</p>
-        <table style="border-collapse: collapse; margin: 16px 0;">
-            <tr><td style="padding: 6px 12px; font-weight: bold;">Booking ID:</td><td style="padding: 6px 12px;">#{booking.id}</td></tr>
-            <tr><td style="padding: 6px 12px; font-weight: bold;">Bike:</td><td style="padding: 6px 12px;">{booking.bike.title}</td></tr>
-            <tr><td style="padding: 6px 12px; font-weight: bold;">Location:</td><td style="padding: 6px 12px;">{booking.bike.location}</td></tr>
-            <tr><td style="padding: 6px 12px; font-weight: bold;">Start Time:</td><td style="padding: 6px 12px;">{booking.start_time.strftime('%d %b %Y, %I:%M %p %Z')}</td></tr>
-            <tr><td style="padding: 6px 12px; font-weight: bold;">End Time:</td><td style="padding: 6px 12px;">{booking.end_time.strftime('%d %b %Y, %I:%M %p %Z')}</td></tr>
-            <tr><td style="padding: 6px 12px; font-weight: bold;">Amount Paid:</td><td style="padding: 6px 12px;">{payment.currency} {payment.amount}</td></tr>
-            <tr><td style="padding: 6px 12px; font-weight: bold;">Razorpay Payment ID:</td><td style="padding: 6px 12px;">{payment.razorpay_payment_id}</td></tr>
-            <tr><td style="padding: 6px 12px; font-weight: bold;">Razorpay Order ID:</td><td style="padding: 6px 12px;">{payment.razorpay_order_id}</td></tr>
-        </table>
-        <p>Thank you for riding with eBikeRent!</p>
-    </body>
-    </html>
-    """
-    plain_message = strip_tags(html_message)
-
-    try:
-        send_mail(
-            subject=subject,
-            message=plain_message,
-            from_email=getattr(settings, "DEFAULT_FROM_EMAIL", "noreply@ebikerent.com"),
-            recipient_list=[renter.email],
-            html_message=html_message,
-            fail_silently=False,
-        )
-    except Exception as exc:
-        logger.error("Failed to send payment confirmation email", error=str(exc), booking_id=str(booking.id))
 
 
 def _get_razorpay_client():
@@ -78,6 +35,7 @@ class CreateRazorpayOrderAPIView(APIView):
 
     permission_classes = [IsAuthenticated]
 
+    @transaction.atomic
     def post(self, request):
         log_api_request(logger, request, "create_razorpay_order")
         serializer = RazorpayCreateOrderSerializer(data=request.data)
@@ -91,7 +49,7 @@ class CreateRazorpayOrderAPIView(APIView):
 
         booking_id = serializer.validated_data["booking_id"]
         try:
-            booking = Booking.objects.select_related("bike", "renter").get(
+            booking = Booking.objects.select_related("bike", "renter").select_for_update(of=("self",)).get(
                 id=booking_id, renter=request.user
             )
         except Booking.DoesNotExist:
@@ -123,18 +81,22 @@ class CreateRazorpayOrderAPIView(APIView):
             if amount_paise < 100:
                 amount_paise = 100  # Razorpay minimum is 1 INR (100 paise)
 
-            order = client.order.create(
-                {
-                    "amount": amount_paise,
-                    "currency": "INR",
-                    "receipt": f"booking_{booking.id}",
-                    "notes": {
-                        "booking_id": str(booking.id),
-                        "bike_title": booking.bike.title,
-                        "renter_email": request.user.email,
-                    },
-                }
-            )
+            amount_inr = Decimal(amount_paise) / 100
+            if existing_payment and existing_payment.razorpay_order_id:
+                order = {"id": existing_payment.razorpay_order_id}
+            else:
+                order = client.order.create(
+                    {
+                        "amount": amount_paise,
+                        "currency": "INR",
+                        "receipt": f"booking_{booking.id}",
+                        "notes": {
+                            "booking_id": str(booking.id),
+                            "bike_title": booking.bike.title,
+                            "renter_email": request.user.email,
+                        },
+                    }
+                )
         except ValueError as exc:
             return api_response(
                 success=False,
@@ -189,6 +151,7 @@ class VerifyRazorpayPaymentAPIView(APIView):
 
     permission_classes = [IsAuthenticated]
 
+    @transaction.atomic
     def post(self, request):
         log_api_request(logger, request, "verify_razorpay_payment")
         serializer = RazorpayVerifyPaymentSerializer(data=request.data)
@@ -202,12 +165,13 @@ class VerifyRazorpayPaymentAPIView(APIView):
 
         data = serializer.validated_data
         try:
+            Booking.objects.select_for_update().get(pk=data["booking_id"], renter=request.user)
             payment = Payment.objects.select_related("booking", "booking__bike").get(
                 booking_id=data["booking_id"],
                 booking__renter=request.user,
                 razorpay_order_id=data["razorpay_order_id"],
             )
-        except Payment.DoesNotExist:
+        except (Booking.DoesNotExist, Payment.DoesNotExist):
             return api_response(
                 success=False,
                 message="Payment order not found for this booking.",
@@ -224,8 +188,9 @@ class VerifyRazorpayPaymentAPIView(APIView):
                 }
             )
         except razorpay.errors.SignatureVerificationError:
-            payment.status = PaymentStatus.FAILED
-            payment.save(update_fields=["status", "updated_at"])
+            if payment.status == PaymentStatus.PENDING:
+                payment.status = PaymentStatus.FAILED
+                payment.save(update_fields=["status", "updated_at"])
             return api_response(
                 success=False,
                 message="Razorpay payment signature verification failed.",
@@ -238,6 +203,10 @@ class VerifyRazorpayPaymentAPIView(APIView):
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             )
 
+        if payment.status in (PaymentStatus.COMPLETED, PaymentStatus.REFUNDED):
+            if payment.booking.status == BookingStatus.CANCELLED:
+                return api_response(True, "Booking cancelled. Check refund status in Bookings.", {"cancelled": True})
+            return api_response(True, "Payment already recorded.", PaymentSerializer(payment, context={"request": request}).data)
         payment.razorpay_payment_id = data["razorpay_payment_id"]
         payment.razorpay_signature = data["razorpay_signature"]
         payment.status = PaymentStatus.COMPLETED
@@ -245,7 +214,15 @@ class VerifyRazorpayPaymentAPIView(APIView):
             update_fields=["razorpay_payment_id", "razorpay_signature", "status", "updated_at"]
         )
 
-        _send_payment_confirmation_email(payment)
+        if payment.booking.status == BookingStatus.CANCELLED:
+            from .cancellations import charge_captured, reconcile
+            row = getattr(payment.booking, "cancellation", None)
+            if row and row.status in ("checking", "unpaid"):
+                charge_captured(row, payment)
+                transaction.on_commit(lambda: reconcile(payment.booking_id), robust=True)
+            return api_response(True, "Payment received after cancellation. Check refund status in Bookings.",
+                                {"cancelled": True})
+        send_payment_confirmation_email(payment)
 
         log_user_action(
             logger,
