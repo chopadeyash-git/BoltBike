@@ -192,3 +192,6 @@ cython_debug/
 .cursorignore
 .cursorindexingignore
 .vscode/
+
+# Private database export with user and payment records
+/backend/boltbike_records.json
